@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Legendary States</string>
+    <string name="title_activity_main">Legendary States</string>
+    <string name="package_name">com.legendarystates.game</string>
+    <string name="custom_url_scheme">com.legendarystates.game</string>
+</resources>

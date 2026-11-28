@@ -1,0 +1,6 @@
+{
+  "name": "Legendary States",
+  "description": "A 2D tactical territory-conquest strategy game inspired by State.io with procedural Web Audio sound effects, multi-state chaining, and smart AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
