@@ -21,6 +21,8 @@ export interface RoomPlayer {
   frameId: string;
   countryCode: string;
   isHost: boolean;
+  connected?: boolean;
+  disconnectedAt?: number;
 }
 
 interface RoomState {
@@ -296,8 +298,23 @@ async function startServer() {
   const profileByCode = new Map<string, SocialProfile>();
   // Authoritative mutual friendships keyed by sorted pair `CODE_A::CODE_B`
   const friendPairs = new Set<string>();
-  // Pending incoming requests: targetPlayerCode -> Map<fromPlayerCode, SocialProfile>
   const pendingFriendRequests = new Map<string, Map<string, SocialProfile>>();
+  // Grace-period timers when a room player's socket drops: key = `${roomCode}::${playerCode}`
+  const pendingDisconnectTimers = new Map<string, NodeJS.Timeout>();
+  const RECONNECT_GRACE_MS = 25_000;
+
+  function getReconnectKey(roomCode: string, playerCode: string): string {
+    return `${roomCode}::${playerCode}`;
+  }
+
+  function clearPendingDisconnectTimer(roomCode: string, playerCode: string) {
+    const key = getReconnectKey(roomCode, playerCode);
+    const timer = pendingDisconnectTimers.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      pendingDisconnectTimers.delete(key);
+    }
+  }
 
   function getFriendPairKey(a: string, b: string): string {
     return a < b ? `${a}::${b}` : `${b}::${a}`;
@@ -494,7 +511,15 @@ async function startServer() {
 
   function getLanRoomsForSession(session: ClientSession) {
     return Array.from(rooms.values())
-      .filter((r) => r.isLanRoom && r.status === 'waiting')
+      .filter((r) => {
+        if (!r.isLanRoom || r.status !== 'waiting') return false;
+        const sameSubnet =
+          r.hostIpSubnet === session.ipSubnet ||
+          r.hostIpSubnet === 'local' ||
+          session.ipSubnet === 'local';
+        const hasNamedWifi = Boolean(r.wifiSsid && r.wifiSsid !== 'LOCAL-WIFI');
+        return sameSubnet || hasNamedWifi;
+      })
       .map((r) => {
         const host = r.players.get(r.hostId);
         return {
@@ -565,14 +590,17 @@ async function startServer() {
     }, 13500);
   }
 
-  function removeClientFromRoom(client: ClientSession) {
-    if (!client.roomCode) return;
-    const room = rooms.get(client.roomCode);
-    client.roomCode = null;
+  function removePlayerByIdFromRoom(roomCode: string, playerId: string) {
+    const room = rooms.get(roomCode);
     if (!room) return;
 
-    const wasSpeaker = room.activeSpeakerId === client.id;
-    room.players.delete(client.id);
+    const existingPlayer = room.players.get(playerId);
+    if (existingPlayer?.playerCode) {
+      clearPendingDisconnectTimer(room.code, existingPlayer.playerCode);
+    }
+
+    const wasSpeaker = room.activeSpeakerId === playerId;
+    room.players.delete(playerId);
 
     if (wasSpeaker) {
       room.activeSpeakerId = null;
@@ -586,10 +614,14 @@ async function startServer() {
       return;
     }
 
-    if (room.hostId === client.id) {
-      const nextHost = Array.from(room.players.values())[0];
+    if (room.hostId === playerId) {
+      const nextHost =
+        Array.from(room.players.values()).find((p) => p.connected !== false) ??
+        Array.from(room.players.values())[0];
       if (nextHost) {
-        nextHost.isHost = true;
+        for (const p of room.players.values()) {
+          p.isHost = p.id === nextHost.id;
+        }
         room.hostId = nextHost.id;
       }
     }
@@ -602,6 +634,13 @@ async function startServer() {
     if (wasSpeaker) {
       broadcastVoiceState(room);
     }
+  }
+
+  function removeClientFromRoom(client: ClientSession) {
+    if (!client.roomCode) return;
+    const roomCode = client.roomCode;
+    client.roomCode = null;
+    removePlayerByIdFromRoom(roomCode, client.id);
   }
 
   function assignSlotsAndTeams(room: RoomState) {
@@ -930,10 +969,38 @@ async function startServer() {
     broadcastContinentWarsQueueStatus();
   }
 
+  const aliveSockets = new WeakMap<WebSocket, boolean>();
+  const wsHeartbeatTimer = setInterval(() => {
+    for (const c of clients.values()) {
+      if (aliveSockets.get(c.ws) === false) {
+        try {
+          c.ws.terminate();
+        } catch {
+          // ignore terminate error
+        }
+        continue;
+      }
+      aliveSockets.set(c.ws, false);
+      try {
+        c.ws.ping();
+      } catch {
+        // ignore ping error
+      }
+    }
+  }, 25_000);
+  wss.on('close', () => clearInterval(wsHeartbeatTimer));
+
   wss.on('connection', (ws, req) => {
+    aliveSockets.set(ws, true);
+    ws.on('pong', () => {
+      aliveSockets.set(ws, true);
+    });
+
     const clientId = generateClientId();
     const fallbackCode = `LS-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    const forwarded = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0] : undefined;
+    const rawForwarded = req.headers['x-forwarded-for'];
+    const forwardedStr = Array.isArray(rawForwarded) ? rawForwarded[0] : rawForwarded;
+    const forwarded = typeof forwardedStr === 'string' ? forwardedStr.split(',')[0]?.trim() : undefined;
     const ipSubnet = extractIpSubnet(forwarded || req.socket.remoteAddress);
     const session: ClientSession = {
       id: clientId,
@@ -975,6 +1042,11 @@ async function startServer() {
       }
 
       const type = typeof msg.type === 'string' ? msg.type : '';
+      aliveSockets.set(ws, true);
+      if (type === 'ping') {
+        sendJson(ws, { type: 'pong', ts: Date.now() });
+        return;
+      }
       if (typeof msg.playerName === 'string') {
         session.name = sanitizeText(msg.playerName, 24, session.name);
       }
@@ -1023,6 +1095,52 @@ async function startServer() {
             });
           }
           deliverPendingCycleRewards(session);
+
+          // Reconnect recovery: restore room membership if player reconnected within grace period
+          const requestedRoomCode = sanitizeText(msg.reconnectRoomCode, 12).toUpperCase();
+          const candidateRooms = requestedRoomCode && rooms.has(requestedRoomCode)
+            ? [rooms.get(requestedRoomCode)!]
+            : Array.from(rooms.values());
+          for (const candidateRoom of candidateRooms) {
+            const disconnectedEntry = Array.from(candidateRoom.players.values()).find(
+              (p) => p.playerCode === session.playerCode && p.connected === false
+            );
+            if (disconnectedEntry) {
+              clearPendingDisconnectTimer(candidateRoom.code, session.playerCode);
+              const oldId = disconnectedEntry.id;
+              candidateRoom.players.delete(oldId);
+              const keepHost = candidateRoom.hostId === oldId || candidateRoom.players.size === 0;
+              const restoredPlayer: RoomPlayer = {
+                ...disconnectedEntry,
+                id: session.id,
+                name: session.name,
+                avatarId: session.avatarId,
+                frameId: session.frameId,
+                countryCode: session.countryCode,
+                isHost: keepHost,
+                connected: true,
+                disconnectedAt: undefined,
+              };
+              if (keepHost) {
+                for (const p of candidateRoom.players.values()) p.isHost = false;
+                candidateRoom.hostId = session.id;
+              }
+              candidateRoom.players.set(session.id, restoredPlayer);
+              session.roomCode = candidateRoom.code;
+              broadcastToRoom(candidateRoom, {
+                type: 'room:state',
+                room: serializeRoom(candidateRoom),
+              });
+              if (candidateRoom.status === 'playing') {
+                sendJson(ws, {
+                  type: 'room:resumed',
+                  room: serializeRoom(candidateRoom),
+                });
+              }
+              break;
+            }
+          }
+
           broadcastPresenceDirectory();
           break;
         }
@@ -1271,6 +1389,7 @@ async function startServer() {
             frameId: session.frameId,
             countryCode: session.countryCode,
             isHost: true,
+            connected: true,
           });
           rooms.set(code, room);
           session.roomCode = code;
@@ -1288,11 +1407,14 @@ async function startServer() {
             sendJson(ws, { type: 'room:error', error: 'Room code not found.' });
             return;
           }
-          if (room.status === 'playing') {
+          const disconnectedSamePlayer = Array.from(room.players.values()).find(
+            (p) => p.playerCode === session.playerCode && p.connected === false
+          );
+          if (room.status === 'playing' && !disconnectedSamePlayer && !room.players.has(session.id)) {
             sendJson(ws, { type: 'room:error', error: 'Match already in progress.' });
             return;
           }
-          if (room.players.size >= room.maxPlayers && !room.players.has(session.id)) {
+          if (room.players.size >= room.maxPlayers && !room.players.has(session.id) && !disconnectedSamePlayer) {
             sendJson(ws, { type: 'room:error', error: 'Room is full.' });
             return;
           }
@@ -1323,7 +1445,24 @@ async function startServer() {
           }
           session.roomCode = code;
 
-          if (!room.players.has(session.id)) {
+          if (disconnectedSamePlayer) {
+            clearPendingDisconnectTimer(room.code, session.playerCode);
+            const oldId = disconnectedSamePlayer.id;
+            room.players.delete(oldId);
+            const keepHost = room.hostId === oldId;
+            if (keepHost) room.hostId = session.id;
+            room.players.set(session.id, {
+              ...disconnectedSamePlayer,
+              id: session.id,
+              name: session.name,
+              avatarId: session.avatarId,
+              frameId: session.frameId,
+              countryCode: session.countryCode,
+              isHost: keepHost,
+              connected: true,
+              disconnectedAt: undefined,
+            });
+          } else if (!room.players.has(session.id)) {
             const usedSlots = new Set(Array.from(room.players.values()).map((p) => p.slot));
             let nextSlot = 0;
             while (usedSlots.has(nextSlot) && nextSlot < 6) nextSlot++;
@@ -1337,11 +1476,15 @@ async function startServer() {
               frameId: session.frameId,
               countryCode: session.countryCode,
               isHost: false,
+              connected: true,
             });
             assignSlotsAndTeams(room);
           }
 
           broadcastToRoom(room, { type: 'room:state', room: serializeRoom(room) });
+          if (room.status === 'playing') {
+            sendJson(ws, { type: 'room:resumed', room: serializeRoom(room) });
+          }
           if (room.isLanRoom) broadcastLanRooms();
           broadcastPresenceDirectory();
           break;
@@ -2028,7 +2171,50 @@ async function startServer() {
       matchmakingQueue.delete(session.id);
       countryWarsQueue.delete(session.id);
       continentWarsQueue.delete(session.id);
-      removeClientFromRoom(session);
+
+      if (session.roomCode) {
+        const room = rooms.get(session.roomCode);
+        const roomCode = session.roomCode;
+        session.roomCode = null;
+        if (room) {
+          const player = room.players.get(session.id);
+          if (player) {
+            player.connected = false;
+            player.disconnectedAt = Date.now();
+            if (room.activeSpeakerId === session.id) {
+              room.activeSpeakerId = null;
+              room.activeSpeakerName = null;
+              broadcastVoiceState(room);
+            }
+            // If host drops during an active match, immediately migrate host authority to another connected player
+            if (room.hostId === session.id && room.status === 'playing') {
+              const nextConnected = Array.from(room.players.values()).find(
+                (p) => p.id !== session.id && p.connected !== false
+              );
+              if (nextConnected) {
+                for (const p of room.players.values()) p.isHost = p.id === nextConnected.id;
+                room.hostId = nextConnected.id;
+              }
+            }
+            broadcastToRoom(room, {
+              type: 'room:state',
+              room: serializeRoom(room),
+            });
+            clearPendingDisconnectTimer(roomCode, player.playerCode);
+            const droppedId = session.id;
+            const timer = setTimeout(() => {
+              pendingDisconnectTimers.delete(getReconnectKey(roomCode, player.playerCode));
+              const latestRoom = rooms.get(roomCode);
+              const latestEntry = latestRoom?.players.get(droppedId);
+              if (latestEntry && latestEntry.connected === false) {
+                removePlayerByIdFromRoom(roomCode, droppedId);
+              }
+            }, RECONNECT_GRACE_MS);
+            pendingDisconnectTimers.set(getReconnectKey(roomCode, player.playerCode), timer);
+          }
+        }
+      }
+
       clients.delete(clientId);
       broadcastMatchmakingCounts();
       broadcastCountryWarsQueueStatus();
@@ -2038,6 +2224,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.json({ ok: true, rooms: rooms.size, clans: clans.size, onlinePlayers: clients.size });
   });
 
@@ -2073,7 +2260,7 @@ async function startServer() {
         },
       })
     );
-    app.get('*all', (_req, res) => {
+    app.get('*', (_req, res) => {
       applyNoCacheHeaders(res);
       res.sendFile(indexHtmlPath);
     });

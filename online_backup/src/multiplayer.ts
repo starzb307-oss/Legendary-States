@@ -33,6 +33,14 @@ export interface RoomInvitePayload {
   maxPlayers: number;
 }
 
+export type MpConnectionStatus =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'unconfigured';
+
 export interface RoomPlayerInfo {
   id: string;
   playerCode?: string;
@@ -43,6 +51,7 @@ export interface RoomPlayerInfo {
   frameId: string;
   countryCode?: string;
   isHost: boolean;
+  connected?: boolean;
 }
 
 export interface RoomSnapshot {
@@ -343,7 +352,9 @@ export interface ServerEventCallbacks {
   onContinentWarsMatched?: (room: RoomSnapshot) => void;
   onRoomState?: (room: RoomSnapshot | null) => void;
   onRoomStarted?: (room: RoomSnapshot) => void;
+  onRoomResumed?: (room: RoomSnapshot) => void;
   onRoomError?: (message: string) => void;
+  onConnectionStatus?: (status: MpConnectionStatus, detail?: string) => void;
   onLanRoomsDirectory?: (rooms: LanRoomSummary[]) => void;
   onMatchmakingStatus?: (status: { language: string; gender: GenderOption; matchedCount: number }) => void;
   onMatchmakingMatched?: (data: { room: RoomSnapshot; language: string; gender: GenderOption }) => void;
@@ -370,11 +381,89 @@ export interface ServerEventCallbacks {
   onVoiceError?: (message: string) => void;
 }
 
+function normalizeWsUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (/^wss?:\/\//i.test(trimmed)) {
+    const clean = trimmed.replace(/\/+$/, '');
+    return clean.endsWith('/ws') ? clean : `${clean}/ws`;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const wsBase = trimmed.replace(/^http/i, 'ws').replace(/\/+$/, '');
+    return wsBase.endsWith('/ws') ? wsBase : `${wsBase}/ws`;
+  }
+  return null;
+}
+
+function isCapacitorNativeRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap && typeof cap.isNativePlatform === 'function') {
+    try {
+      if (cap.isNativePlatform()) return true;
+    } catch {
+      // ignore
+    }
+  }
+  if (window.location.protocol === 'capacitor:' || window.location.protocol === 'file:') {
+    return true;
+  }
+  // Capacitor Android WebView typically serves bundled assets on https://localhost or http://localhost without a dev port
+  const isBareLocalhost =
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+    !window.location.port;
+  return isBareLocalhost;
+}
+
+export function resolveBackendWsUrl(): { url: string | null; reason?: string } {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+  const explicitWs = normalizeWsUrl(env.VITE_WS_URL || '');
+  if (explicitWs) return { url: explicitWs };
+
+  const explicitServer = normalizeWsUrl(env.VITE_SERVER_URL || '');
+  if (explicitServer) return { url: explicitServer };
+
+  if (typeof window !== 'undefined') {
+    try {
+      const storedOverride = normalizeWsUrl(window.localStorage.getItem('ls_backend_url') || '');
+      if (storedOverride) return { url: storedOverride };
+    } catch {
+      // ignore storage access issues
+    }
+  }
+
+  if (isCapacitorNativeRuntime()) {
+    return { url: null, reason: 'native_backend_unconfigured' };
+  }
+
+  if (typeof window === 'undefined' || !window.location.host) {
+    return { url: null, reason: 'no_window' };
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return { url: `${proto}//${window.location.host}/ws` };
+}
+
 export class RealtimeMultiplayerManager {
   private ws: WebSocket | null = null;
   private clientId: string | null = null;
   private callbacks: ServerEventCallbacks = {};
   private reconnectTimer: number | null = null;
+  private heartbeatTimer: number | null = null;
+  private pongTimeoutTimer: number | null = null;
+  private actionTimeoutTimer: number | null = null;
+  private connectionStatus: MpConnectionStatus = 'idle';
+  private hasConnectedOnce = false;
+  private reconnectAttempts = 0;
+  private pendingQueue: Array<Record<string, unknown>> = [];
+  private lastRegisterParams: {
+    playerCode: string;
+    playerName: string;
+    countryCode: string;
+    language: string;
+    avatarId: string;
+    frameId: string;
+    friendCodes: string[];
+  } | null = null;
   private localStream: MediaStream | null = null;
   private peerConnections = new Map<string, RTCPeerConnection>();
   private audioElements = new Map<string, HTMLAudioElement>();
@@ -382,10 +471,107 @@ export class RealtimeMultiplayerManager {
 
   public setCallbacks(cb: ServerEventCallbacks) {
     this.callbacks = cb;
+    this.callbacks.onConnectionStatus?.(this.connectionStatus);
   }
 
   public getClientId(): string | null {
     return this.clientId;
+  }
+
+  public getConnectionStatus(): MpConnectionStatus {
+    return this.connectionStatus;
+  }
+
+  public getCurrentRoom(): RoomSnapshot | null {
+    return this.currentRoom;
+  }
+
+  private setStatus(status: MpConnectionStatus, detail?: string) {
+    this.connectionStatus = status;
+    this.callbacks.onConnectionStatus?.(status, detail);
+  }
+
+  private clearHeartbeat() {
+    if (this.heartbeatTimer !== null) {
+      window.clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.pongTimeoutTimer !== null) {
+      window.clearTimeout(this.pongTimeoutTimer);
+      this.pongTimeoutTimer = null;
+    }
+  }
+
+  private startHeartbeat(ws: WebSocket) {
+    this.clearHeartbeat();
+    this.heartbeatTimer = window.setInterval(() => {
+      if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+      try {
+        ws.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+      } catch {
+        return;
+      }
+      if (this.pongTimeoutTimer !== null) window.clearTimeout(this.pongTimeoutTimer);
+      this.pongTimeoutTimer = window.setTimeout(() => {
+        if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.close(4000, 'Heartbeat timeout');
+          } catch {
+            // ignore
+          }
+        }
+      }, 9000);
+    }, 15000);
+  }
+
+  private clearActionTimeout() {
+    if (this.actionTimeoutTimer !== null) {
+      window.clearTimeout(this.actionTimeoutTimer);
+      this.actionTimeoutTimer = null;
+    }
+  }
+
+  private armRoomActionTimeout(timeoutMessage: string) {
+    this.clearActionTimeout();
+    this.actionTimeoutTimer = window.setTimeout(() => {
+      this.actionTimeoutTimer = null;
+      this.callbacks.onRoomError?.(timeoutMessage);
+    }, 8500);
+  }
+
+  private enqueueMessage(payload: Record<string, unknown>) {
+    const type = String(payload.type || '');
+    // Do not buffer high-frequency state snapshots while offline
+    if (type === 'game:state_snapshot') return;
+    const singletonTypes = new Set([
+      'player:register',
+      'lan:list',
+      'clan:list',
+      'leaderboard:list',
+      'room:create',
+      'room:join',
+    ]);
+    if (singletonTypes.has(type)) {
+      this.pendingQueue = this.pendingQueue.filter((item) => item.type !== type);
+    }
+    this.pendingQueue.push(payload);
+    if (this.pendingQueue.length > 40) {
+      this.pendingQueue = this.pendingQueue.slice(-40);
+    }
+  }
+
+  private flushPendingQueue(ws: WebSocket) {
+    if (ws.readyState !== WebSocket.OPEN || this.pendingQueue.length === 0) return;
+    const toSend = [...this.pendingQueue];
+    this.pendingQueue = [];
+    for (const msg of toSend) {
+      try {
+        ws.send(JSON.stringify(msg));
+      } catch {
+        this.pendingQueue.unshift(msg);
+        break;
+      }
+    }
   }
 
   public connect() {
@@ -393,10 +579,35 @@ export class RealtimeMultiplayerManager {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws`;
-    const ws = new WebSocket(wsUrl);
+    const resolved = resolveBackendWsUrl();
+    if (!resolved.url) {
+      this.setStatus('unconfigured', resolved.reason);
+      return;
+    }
+
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
+    this.setStatus(this.hasConnectedOnce ? 'reconnecting' : 'connecting');
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(resolved.url);
+    } catch {
+      this.setStatus('disconnected', 'WebSocket init failed');
+      return;
+    }
     this.ws = ws;
+
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      this.hasConnectedOnce = true;
+      this.reconnectAttempts = 0;
+      this.setStatus('connected');
+      this.startHeartbeat(ws);
+      this.flushPendingQueue(ws);
+    };
 
     ws.onmessage = async (event) => {
       let msg: Record<string, unknown>;
@@ -407,9 +618,23 @@ export class RealtimeMultiplayerManager {
       }
 
       const type = String(msg.type || '');
+      if (this.pongTimeoutTimer !== null) {
+        window.clearTimeout(this.pongTimeoutTimer);
+        this.pongTimeoutTimer = null;
+      }
       switch (type) {
+        case 'pong':
+          break;
         case 'session:hello':
           this.clientId = String(msg.clientId || '');
+          this.setStatus('connected');
+          if (this.lastRegisterParams) {
+            this.send({
+              type: 'player:register',
+              ...this.lastRegisterParams,
+              reconnectRoomCode: this.currentRoom?.code,
+            });
+          }
           this.callbacks.onHello?.({
             clientId: this.clientId,
             weeklyContinent: String(msg.weeklyContinent || 'Europe'),
@@ -483,19 +708,28 @@ export class RealtimeMultiplayerManager {
           this.callbacks.onContinentWarsMatched?.(this.currentRoom);
           break;
         case 'room:state':
+          this.clearActionTimeout();
           this.currentRoom = (msg.room as RoomSnapshot) || null;
           this.callbacks.onRoomState?.(this.currentRoom);
           break;
         case 'room:left':
+          this.clearActionTimeout();
           this.currentRoom = null;
           this.cleanupVoiceResources();
           this.callbacks.onRoomState?.(null);
           break;
         case 'room:started':
+          this.clearActionTimeout();
           this.currentRoom = msg.room as RoomSnapshot;
           this.callbacks.onRoomStarted?.(this.currentRoom);
           break;
+        case 'room:resumed':
+          this.clearActionTimeout();
+          this.currentRoom = msg.room as RoomSnapshot;
+          this.callbacks.onRoomResumed?.(this.currentRoom);
+          break;
         case 'room:error':
+          this.clearActionTimeout();
           this.callbacks.onRoomError?.(String(msg.error || 'Room error'));
           break;
         case 'lan:rooms':
@@ -618,17 +852,45 @@ export class RealtimeMultiplayerManager {
       }
     };
 
+    ws.onerror = () => {
+      if (this.ws !== ws) return;
+      this.setStatus(this.hasConnectedOnce ? 'reconnecting' : 'disconnected');
+    };
+
     ws.onclose = () => {
+      if (this.ws === ws) {
+        this.ws = null;
+      }
+      this.clearHeartbeat();
+      this.setStatus(this.hasConnectedOnce ? 'reconnecting' : 'disconnected');
+      const delay = Math.min(8000, 1500 + this.reconnectAttempts * 1000);
+      this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 6);
       if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = window.setTimeout(() => this.connect(), 2500);
+      this.reconnectTimer = window.setTimeout(() => this.connect(), delay);
     };
   }
 
   public send(payload: Record<string, unknown>) {
+    const resolved = resolveBackendWsUrl();
+    if (!resolved.url) {
+      this.setStatus('unconfigured', resolved.reason);
+      const t = String(payload.type || '');
+      if (t.startsWith('room:') || t.startsWith('matchmaking:') || t.startsWith('country_wars:') || t.startsWith('continent_wars:')) {
+        this.callbacks.onRoomError?.('Multiplayer server URL is not configured for this APK (VITE_SERVER_URL).');
+      }
+      return;
+    }
+
     this.connect();
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(payload));
+      try {
+        this.ws.send(JSON.stringify(payload));
+        return;
+      } catch {
+        // Fall through to queue if send fails mid-transition
+      }
     }
+    this.enqueueMessage(payload);
   }
 
   public createRoom(params: {
@@ -643,6 +905,13 @@ export class RealtimeMultiplayerManager {
     gameSpeed?: RoomGameSpeed;
     mapId?: string;
   }) {
+    const resolved = resolveBackendWsUrl();
+    if (!resolved.url) {
+      this.setStatus('unconfigured', resolved.reason);
+      this.callbacks.onRoomError?.('Multiplayer server URL is not configured for this APK (VITE_SERVER_URL).');
+      return;
+    }
+    this.armRoomActionTimeout('Unable to reach multiplayer server. Please check your connection.');
     this.send({ type: 'room:create', ...params });
   }
 
@@ -653,6 +922,13 @@ export class RealtimeMultiplayerManager {
     frameId: string;
     wifiSsid?: string;
   }) {
+    const resolved = resolveBackendWsUrl();
+    if (!resolved.url) {
+      this.setStatus('unconfigured', resolved.reason);
+      this.callbacks.onRoomError?.('Multiplayer server URL is not configured for this APK (VITE_SERVER_URL).');
+      return;
+    }
+    this.armRoomActionTimeout('Unable to reach multiplayer server. Please check your connection.');
     this.send({ type: 'room:join', ...params });
   }
 
@@ -770,7 +1046,12 @@ export class RealtimeMultiplayerManager {
     frameId: string;
     friendCodes: string[];
   }) {
-    this.send({ type: 'player:register', ...params });
+    this.lastRegisterParams = params;
+    this.send({
+      type: 'player:register',
+      ...params,
+      reconnectRoomCode: this.currentRoom?.code,
+    });
   }
 
   public sendFriendRequest(targetPlayerCode: string) {

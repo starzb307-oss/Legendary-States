@@ -1,6 +1,6 @@
 import type { FactionPaletteId, TroopSkinId } from './profile';
 import { FACTION_PALETTES } from './profile';
-import type { GameModeId, PowerupKind } from './multiplayer';
+import type { GameModeId, PowerupKind } from './gameTypes';
 import { getNationFlagTheme } from './flags';
 
 export const REPLAY_STORAGE_KEY = 'legendary_states_replays_v1';

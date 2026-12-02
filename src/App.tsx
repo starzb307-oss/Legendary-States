@@ -44,20 +44,13 @@ import {
   Flame,
   Rocket,
   Bomb,
-  UserPlus,
   ZoomIn,
   ZoomOut,
   Maximize2,
   Flag,
-  Tv,
-  Play,
-  LogOut,
   HelpCircle,
   Film,
   Video,
-  Wifi,
-  WifiOff,
-  Radio,
 } from 'lucide-react';
 import {
   WEAPON_CATALOG,
@@ -92,7 +85,6 @@ import {
   AVATAR_FRAMES,
   PROGRESSION_TIERS,
   MISSIONS_CATALOG,
-  CLAN_PERK_CHESTS,
   TROOP_SKINS,
   CAPTURE_FX_SKINS,
   FACTION_PALETTES,
@@ -100,10 +92,6 @@ import {
   BALL_SKINS_CATALOG,
   getBallSkinDef,
   isAvatarUnlocked,
-  getLeaderboardTierForRank,
-  getLeaderboardCoinReward,
-  getClanCompetitionCoinPool,
-  formatCycleCountdown,
   getProfileLevelFromXp,
   getWellnessStrings,
   type AvatarFrameId,
@@ -114,41 +102,14 @@ import {
   type BallSkinId,
   type BallSkinRarity,
 } from './profile';
-import { AvatarEmblem, LeaderboardRankBadge, DynamicGlobalRankBadge } from './AvatarEmblem';
+import { AvatarEmblem } from './AvatarEmblem';
 import {
-  AREA_SCALE_PRESETS,
-  getDefaultAreaForPlayers,
   generateDeterministicArenaStates,
   getLocalizedSectorName,
-  mpClient,
-  type ActiveClanDetails,
-  type ClanSummary,
-  type DirectMessageItem,
   type GameModeId,
-  type GenderOption,
-  type GlobalLeaderboardPayload,
-  type LanRoomSummary,
   type MapEventKind,
-  type OnlinePlayerProfile,
   type PowerupKind,
-  type RoomGameSpeed,
-  type RoomInvitePayload,
-  type RoomModeId,
-  type RoomSnapshot,
-} from './multiplayer';
-import {
-  AD_STORE_ITEMS,
-  formatAdFreeCountdown,
-  initializeAdMobSdk,
-  isNativeAdMobSupported,
-  loadAndShowRewardedAd,
-  preloadInterstitialAd,
-  removeNativeBannerAd,
-  showInterstitialAdIfReady,
-  subscribeBannerHeight,
-  syncNativeBannerAd,
-  type AdStoreItemDef,
-} from './admob';
+} from './gameTypes';
 import {
   getTutorialStepPrompt,
   getNameComplimentText,
@@ -159,8 +120,6 @@ import {
   drawCountryFlagInsideCurrentClip,
   getNationFlagTheme,
 } from './flags';
-import { SocialHub } from './SocialHub';
-import { AdMobLoadingOverlay } from './AdOverlay';
 import {
   loadSavedReplays,
   saveMatchReplay,
@@ -175,11 +134,9 @@ import { ReplayModal } from './ReplayModal';
 import { preloadAllBallSkinImages, drawBallProjectileOnCanvas } from './ballRenderer';
 import { BallSkinPreview } from './BallSkinPreview';
 import {
-  buildPlatformShareUrl,
   buildSocialShareText,
   copyShareHashtagAndCaption,
   triggerNativeShare,
-  type SocialPlatformId,
 } from './socialShare';
 
 // ============================================================================
@@ -189,7 +146,7 @@ import {
 type Faction = 'neutral' | 'player' | 'enemy1' | 'enemy2' | 'enemy3' | 'enemy4' | 'enemy5';
 type ScreenView = 'splash' | 'lobby' | 'playing' | 'break';
 type GamePhase = 'playing' | 'won' | 'lost';
-type LobbyTab = 'shop' | 'clans' | 'battle' | 'social' | 'codex' | 'missions' | 'upgrades';
+type LobbyTab = 'shop' | 'battle' | 'codex' | 'missions' | 'upgrades';
 type TacticalWeaponId =
   | 'thunderbolt'
   | 'triple_missile'
@@ -730,14 +687,6 @@ interface SaveData {
   claimedMissionIds: string[];
   rareAreaThresholdM: 10 | 15 | 20;
   weaponCharges: Record<TacticalWeaponId, number>;
-  friends: OnlinePlayerProfile[];
-  incomingFriendRequests: OnlinePlayerProfile[];
-  outgoingFriendRequests: string[];
-  dmThreads: Record<string, DirectMessageItem[]>;
-  completedMatchesCount: number;
-  adProgress: Record<string, number>;
-  adFreeUntil: number;
-  pendingTroopBoostPct: number;
   unlockedAvatarIds: string[];
   badgeCounts: Record<LeaderboardBadgeTierId, number>;
   tutorialCompleted: boolean;
@@ -756,7 +705,7 @@ interface ContinentWarSessionState {
   phase: 'clearing_home_territory' | 'invading_rival_continent';
   playerContinent: ContinentWarId;
   enemyContinent: ContinentWarId;
-  opponentMode: 'bots' | 'real_players';
+  opponentMode: 'bots';
   voiceChatEnabled: boolean;
   homeTotalTerritories: number;
   homeTerritoriesCleared: number;
@@ -883,14 +832,6 @@ const DEFAULT_SAVE: SaveData = {
     blizzard: 0,
     mega_nuke: 0,
   },
-  friends: [],
-  incomingFriendRequests: [],
-  outgoingFriendRequests: [],
-  dmThreads: {},
-  completedMatchesCount: 0,
-  adProgress: {},
-  adFreeUntil: 0,
-  pendingTroopBoostPct: 0,
   unlockedAvatarIds: [...STARTER_BLUE_AVATARS],
   badgeCounts: { crystal: 0, blue: 0, gold: 0, green: 0, purple: 0, red: 0 },
   tutorialCompleted: false,
@@ -1000,14 +941,6 @@ function loadSave(): SaveData {
       claimedTierIds: Array.isArray(parsed.claimedTierIds) ? parsed.claimedTierIds : [],
       claimedClanPerkIds: Array.isArray(parsed.claimedClanPerkIds) ? parsed.claimedClanPerkIds : [],
       claimedMissionIds: Array.isArray(parsed.claimedMissionIds) ? parsed.claimedMissionIds : [],
-      friends: Array.isArray(parsed.friends) ? parsed.friends : [],
-      incomingFriendRequests: Array.isArray(parsed.incomingFriendRequests) ? parsed.incomingFriendRequests : [],
-      outgoingFriendRequests: Array.isArray(parsed.outgoingFriendRequests) ? parsed.outgoingFriendRequests : [],
-      dmThreads: parsed.dmThreads && typeof parsed.dmThreads === 'object' ? parsed.dmThreads : {},
-      completedMatchesCount: Number(parsed.completedMatchesCount || 0),
-      adProgress: parsed.adProgress && typeof parsed.adProgress === 'object' ? parsed.adProgress : {},
-      adFreeUntil: Number(parsed.adFreeUntil || 0),
-      pendingTroopBoostPct: Number(parsed.pendingTroopBoostPct || 0),
       dailyStreakCount: Math.max(0, Number(parsed.dailyStreakCount || 0)),
       dailyStreakLastClaimDate:
         typeof parsed.dailyStreakLastClaimDate === 'string' ? parsed.dailyStreakLastClaimDate : '',
@@ -1041,9 +974,8 @@ function loadSave(): SaveData {
                   : 'clearing_home_territory',
               playerContinent: parsed.activeContinentWarSession.playerContinent as ContinentWarId,
               enemyContinent: parsed.activeContinentWarSession.enemyContinent as ContinentWarId,
-              opponentMode:
-                parsed.activeContinentWarSession.opponentMode === 'real_players' ? 'real_players' : 'bots',
-              voiceChatEnabled: parsed.activeContinentWarSession.opponentMode === 'real_players',
+              opponentMode: 'bots',
+              voiceChatEnabled: false,
               homeTotalTerritories: Math.max(
                 1,
                 Number(
@@ -2836,12 +2768,9 @@ export default function App() {
     isTeamMode: false,
   });
 
-  // Country Wars, Best-of-3 Series & Pro VS Intro, Social Presence, Weapon Pagination & AdMob State
+  // Country Wars, Best-of-3 Series & Pro VS Intro, Weapon Pagination State
   const [cwCountryCode, setCwCountryCode] = useState<string>(() => loadSave().countryCode || 'EG');
-  const [cwOpponentType, setCwOpponentType] = useState<'bots' | 'real'>('bots');
   const [cwFormat, setCwFormat] = useState<'1v1' | '3p' | '2v2' | '4p' | '5p' | '6p'>('1v1');
-  const [cwSearching, setCwSearching] = useState<boolean>(false);
-  const [cwQueueCount, setCwQueueCount] = useState<number>(0);
   const [cwSeries, setCwSeries] = useState<{
     active: boolean;
     playerCountry: string;
@@ -2874,70 +2803,12 @@ export default function App() {
   const [preMatchCountdown, setPreMatchCountdown] = useState<number | null>(null);
   const preMatchCountdownRef = useRef<number>(0);
 
-  // Continent Wars Engine (2-Phase Conquest + Opponent Mode + Voice Gate)
+  // Continent Wars Engine (2-Phase Offline AI Conquest)
   const [contWarPlayerContinent, setContWarPlayerContinent] = useState<ContinentWarId>('Africa');
   const [contWarEnemyContinent, setContWarEnemyContinent] = useState<'random' | ContinentWarId>('random');
-  const [contWarOpponentType, setContWarOpponentType] = useState<'bots' | 'real_players'>('bots');
-  const [contWarSearching, setContWarSearching] = useState<boolean>(false);
-  const [contWarQueueCount, setContWarQueueCount] = useState<number>(0);
   const [contWarSession, setContWarSession] = useState<ContinentWarSessionState | null>(null);
   const contWarSessionRef = useRef<ContinentWarSessionState | null>(null);
 
-  const [onlineCount, setOnlineCount] = useState<number>(1);
-  const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerProfile[]>([]);
-  const [roomInviteBanner, setRoomInviteBanner] = useState<RoomInvitePayload | null>(null);
-
-  const [rewardAdLoading, setRewardAdLoading] = useState<{
-    visible: boolean;
-    rewardLabel?: string;
-  }>({ visible: false });
-  const rewardAdBusyRef = useRef<boolean>(false);
-  const [bannerHeightDp, setBannerHeightDp] = useState<number>(0);
-  const [rewardedReviveUsed, setRewardedReviveUsed] = useState<boolean>(false);
-  const [victoryAdClaimed, setVictoryAdClaimed] = useState<boolean>(false);
-  const [adTickNow, setAdTickNow] = useState<number>(() => Date.now());
-
-  // Internet Connectivity & Multiplayer / LAN / Clan Wars State
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-  const [myClientId, setMyClientId] = useState<string | null>(null);
-  const [mpRoom, setMpRoom] = useState<RoomSnapshot | null>(null);
-  const [mpPlayersCount, setMpPlayersCount] = useState<number>(4);
-  const [mpMapAreaKm2, setMpMapAreaKm2] = useState<number>(getDefaultAreaForPlayers(4));
-  const [mpRoomMode, setMpRoomMode] = useState<RoomModeId>('standard');
-  const [mpRoomSpeed, setMpRoomSpeed] = useState<RoomGameSpeed>('normal');
-  const [mpRoomMapId, setMpRoomMapId] = useState<string>('arena');
-  const [lanRooms, setLanRooms] = useState<LanRoomSummary[]>([]);
-  const [lanWifiSsid, setLanWifiSsid] = useState<string>('');
-  const [lanJoinSsidInput, setLanJoinSsidInput] = useState<string>('');
-  const [joinRoomCodeInput, setJoinRoomCodeInput] = useState<string>('');
-  const [matchLang, setMatchLang] = useState<LangCode>(() => loadSavedLang() ?? 'en');
-  const [matchGender, setMatchGender] = useState<GenderOption>('male');
-  const [matchSearching, setMatchSearching] = useState<boolean>(false);
-  const [matchedQueueCount, setMatchedQueueCount] = useState<number>(0);
-  const [voiceSpeaker, setVoiceSpeaker] = useState<{ id: string | null; name: string | null }>({
-    id: null,
-    name: null,
-  });
-
-  // Clans, Bi-Weekly Competition & 10-Day Global Leaderboard State
-  const [weeklyContinent, setWeeklyContinent] = useState<string>('Europe');
-  const [biWeeklyEndsAt, setBiWeeklyEndsAt] = useState<number>(() => Date.now() + 14 * 86400000);
-  const [clanList, setClanList] = useState<ClanSummary[]>([]);
-  const [clanSearchQuery, setClanSearchQuery] = useState<string>('');
-  const [activeClanDetails, setActiveClanDetails] = useState<ActiveClanDetails | null>(null);
-  const [newClanName, setNewClanName] = useState<string>('');
-  const [newClanTag, setNewClanTag] = useState<string>('');
-  const [newClanMotto, setNewClanMotto] = useState<string>('');
-  const [newClanAvatarId, setNewClanAvatarId] = useState<string>('crest_1');
-  const [clanChatInput, setClanChatInput] = useState<string>('');
-  const [leaderboardData, setLeaderboardData] = useState<GlobalLeaderboardPayload>({
-    cycleId: Math.floor(Date.now() / (10 * 86400000)),
-    endsAt: Math.floor(Date.now() / (10 * 86400000) + 1) * (10 * 86400000),
-    entries: [],
-  });
-  const [leagueModalTab, setLeagueModalTab] = useState<'players' | 'clans'>('players');
   const [profileAvatarFilter, setProfileAvatarFilter] = useState<'all' | 'heraldic_crest' | 'diamond_shield' | 'unlocked'>('all');
   const [tutorialStep, setTutorialStep] = useState<TutorialStepId>('idle');
 
@@ -2947,7 +2818,7 @@ export default function App() {
   const wellnessStageRef = useRef<0 | 1 | 2>(0);
 
   // Shop, Arsenal & 6 Tactical Weapons State
-  const [shopSubTab, setShopSubTab] = useState<'tactical' | 'arsenal' | 'skins' | 'avatars' | 'ads'>('tactical');
+  const [shopSubTab, setShopSubTab] = useState<'tactical' | 'arsenal' | 'skins' | 'avatars'>('tactical');
   const [weaponRarityFilter, setWeaponRarityFilter] = useState<'all' | WeaponRarity>('all');
   const [weaponSearch, setWeaponSearch] = useState<string>('');
   const [weaponShopPage, setWeaponShopPage] = useState<number>(0);
@@ -2960,7 +2831,6 @@ export default function App() {
   // Lobby & Modals
   const [showSettings, setShowSettings] = useState(false);
   const [showDailyOps, setShowDailyOps] = useState(false);
-  const [showLeague, setShowLeague] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [flyingCoins, setFlyingCoins] = useState<FlyingCoin[]>([]);
   const [isCollectingReward, setIsCollectingReward] = useState(false);
@@ -3050,7 +2920,6 @@ export default function App() {
       sound.unlock();
       sound.playBoing();
       setLang(code);
-      setMatchLang(code);
       try {
         localStorage.setItem(LANG_KEY, code);
         localStorage.setItem(SELECTED_LANG_KEY, code);
@@ -3220,38 +3089,6 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(id);
   }, [screen, wellnessModal]);
-
-  // Ad-Free Pass live countdown ticker
-  useEffect(() => {
-    if (save.adFreeUntil <= Date.now()) return;
-    setAdTickNow(Date.now());
-    const id = window.setInterval(() => setAdTickNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [save.adFreeUntil]);
-
-  // Native Google Mobile Ads SDK initialization, banner height sync, and safe-area visibility
-  useEffect(() => {
-    const unsubscribe = subscribeBannerHeight((h) => setBannerHeightDp(h));
-    if (isNativeAdMobSupported()) {
-      void initializeAdMobSdk().then((ready) => {
-        if (ready) void preloadInterstitialAd();
-      });
-    }
-    return () => {
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isNativeAdMobSupported()) return;
-    const isAdFree = save.adFreeUntil > adTickNow;
-    if (isAdFree) {
-      void removeNativeBannerAd();
-      return;
-    }
-    const showLobbyBanner = screen === 'lobby';
-    void syncNativeBannerAd(showLobbyBanner);
-  }, [screen, save.adFreeUntil, adTickNow]);
 
   const areAllies = useCallback((fA: Faction, fB: Faction, teamMap: Record<string, number> | null): boolean => {
     if (fA === fB) return true;
@@ -3644,137 +3481,6 @@ export default function App() {
     }
   }, [clampCameraToViewport, computePlayerCameraTarget]);
 
-  const completedMatchesCountRef = useRef<number>(save.completedMatchesCount);
-  completedMatchesCountRef.current = save.completedMatchesCount;
-
-  const recordMatchCompletionAndMaybeShowInterstitial = useCallback(
-    (afterFn: () => void) => {
-      const nextCount = completedMatchesCountRef.current + 1;
-      completedMatchesCountRef.current = nextCount;
-      setSave((prev) => ({
-        ...prev,
-        completedMatchesCount: Math.max(prev.completedMatchesCount + 1, nextCount),
-      }));
-      const shouldShow =
-        nextCount % 5 === 0 &&
-        save.adFreeUntil <= Date.now() &&
-        isNativeAdMobSupported();
-
-      if (!shouldShow) {
-        afterFn();
-        return;
-      }
-
-      void showInterstitialAdIfReady().finally(() => {
-        afterFn();
-      });
-    },
-    [save.adFreeUntil]
-  );
-
-  const requestNativeRewardedAd = useCallback(
-    async (rewardLabel: string, onRewardEarned: () => void) => {
-      if (rewardAdBusyRef.current) return;
-
-      if (!isNativeAdMobSupported()) {
-        showToast(
-          isAr
-            ? 'إعلانات المكافأة الحقيقية تعمل فقط داخل تطبيق Android APK المثبت.'
-            : 'Real rewarded ads are only available inside the Android APK build.'
-        );
-        return;
-      }
-
-      rewardAdBusyRef.current = true;
-      let grantedOnce = false;
-      setRewardAdLoading({ visible: true, rewardLabel });
-
-      try {
-        const result = await loadAndShowRewardedAd(
-          () => setRewardAdLoading({ visible: true, rewardLabel }),
-          () => setRewardAdLoading({ visible: false })
-        );
-
-        setRewardAdLoading({ visible: false });
-
-        if (result.status === 'rewarded' && result.rewardEarned && !grantedOnce) {
-          grantedOnce = true;
-          onRewardEarned();
-          return;
-        }
-
-        if (result.status === 'dismissed_no_reward') {
-          showToast(
-            isAr
-              ? 'أكمل مشاهدة الإعلان بالكامل للحصول على المكافأة.'
-              : 'Watch the full ad to earn the reward.'
-          );
-          return;
-        }
-
-        if (result.status === 'load_failed' || result.status === 'show_failed') {
-          console.error('[AdMob] Rewarded ad failed:', result.errorCode, result.errorMessage);
-          showToast(
-            isAr
-              ? 'تعذر تحميل الإعلان حالياً، يرجى المحاولة لاحقاً.'
-              : 'Ad failed to load right now. Please try again later.'
-          );
-          return;
-        }
-
-        if (result.status === 'unavailable') {
-          showToast(
-            isAr
-              ? 'الإعلانات غير متاحة في متصفح الويب.'
-              : 'Rewarded ads require the Android APK.'
-          );
-        }
-      } finally {
-        setRewardAdLoading({ visible: false });
-        rewardAdBusyRef.current = false;
-      }
-    },
-    [isAr, showToast]
-  );
-
-  const grantAdStoreItem = useCallback(
-    (item: AdStoreItemDef) => {
-      sound.playVictoryFanfare();
-      setSave((prev) => {
-        const nextOwnedWeapons =
-          item.weaponIdGrant && !prev.ownedWeaponIds.includes(item.weaponIdGrant)
-            ? [...prev.ownedWeaponIds, item.weaponIdGrant]
-            : prev.ownedWeaponIds;
-        const nextCharges = { ...prev.weaponCharges };
-        if (item.tacticalGrant) {
-          nextCharges[item.tacticalGrant.id] =
-            (nextCharges[item.tacticalGrant.id] ?? 0) + item.tacticalGrant.count;
-        }
-        const nextBoostPct = item.troopBoostPctGrant
-          ? Math.max(prev.pendingTroopBoostPct, item.troopBoostPctGrant)
-          : prev.pendingTroopBoostPct;
-        const nextAdFreeUntil = item.adFreeHoursGrant
-          ? Math.max(prev.adFreeUntil, Date.now()) + item.adFreeHoursGrant * 3600 * 1000
-          : prev.adFreeUntil;
-        return {
-          ...prev,
-          coins: prev.coins + (item.coinsGrant ?? 0),
-          ownedWeaponIds: nextOwnedWeapons,
-          equippedWeaponId: item.weaponIdGrant ?? prev.equippedWeaponId,
-          weaponCharges: nextCharges,
-          pendingTroopBoostPct: nextBoostPct,
-          adFreeUntil: nextAdFreeUntil,
-          adProgress: {
-            ...prev.adProgress,
-            [item.id]: 0,
-          },
-        };
-      });
-      showToast(isAr ? `تم استلام: ${item.titleAr}!` : `Claimed: ${item.titleEn}!`);
-    },
-    [isAr, showToast]
-  );
-
   const startMatchFromLevel = useCallback(
     (params: {
       level: LevelDef;
@@ -3849,17 +3555,6 @@ export default function App() {
       );
 
       const states = buildTerritoryStates(level, startingBonus);
-
-      // Apply pending Ad Store Starting Troop Boost (+25% / +50%) if queued
-      if (save.pendingTroopBoostPct > 0) {
-        const boostFactor = 1 + save.pendingTroopBoostPct / 100;
-        for (const st of states) {
-          if (st.owner === 'player') {
-            st.troops = Math.min(TROOP_SOFT_CAP, Math.round(st.troops * boostFactor));
-          }
-        }
-        setSave((prev) => ({ ...prev, pendingTroopBoostPct: 0 }));
-      }
 
       // Siege Mode: Fortify top 1-2 enemy strongholds as Siege Bastions
       if (mode === 'siege') {
@@ -4089,8 +3784,6 @@ export default function App() {
       if (countryIdxForState !== undefined) setSelectedCountryIdx(countryIdxForState);
       if (levelIdxForState !== undefined) setSelectedLevelIdx(levelIdxForState);
       setVictoryRecap(null);
-      setRewardedReviveUsed(false);
-      setVictoryAdClaimed(false);
       setBlitzSecondsLeft(60);
       setSurvivalWaveNum(1);
       setActiveEventBanner(
@@ -4132,7 +3825,6 @@ export default function App() {
       save.equippedPalette,
       save.equippedTroopSkin,
       save.equippedWeaponId,
-      save.pendingTroopBoostPct,
       save.shakeEnabled,
       save.upgrades,
     ]
@@ -4419,11 +4111,8 @@ export default function App() {
           ? contWarEnemyContinent
           : otherConts[Math.floor(Math.random() * otherConts.length)] ?? 'Asia';
 
-      const oppMode =
-        opts?.opponentMode ??
-        baseSession?.opponentMode ??
-        (contWarOpponentType === 'real_players' && mpRoom && mpRoom.players.length > 1 ? 'real_players' : 'bots');
-      const voiceEnabled = oppMode === 'real_players';
+      const oppMode = 'bots' as const;
+      const voiceEnabled = false;
       const homeDef = getContinentWarDef(pCont);
       const enemyDef = getContinentWarDef(resolvedEnemy);
       const resolvedPhase = opts?.fresh ? 'clearing_home_territory' : phaseKind;
@@ -4494,8 +4183,8 @@ export default function App() {
         countryCode: targetCont.toUpperCase(),
         watermark: `${contDef.emoji} ${targetContName} · ${territoryNumber}/${territoryTotal}`,
         mode: 'continent_wars',
-        isMultiplayer: Boolean(voiceEnabled && mpRoom),
-        isMpHost: !mpRoom || mpRoom.hostId === myClientId,
+        isMultiplayer: false,
+        isMpHost: true,
         mySlot: 0,
         teamMap: null,
         activeAiFactions: ['enemy1', 'enemy2', 'enemy3'],
@@ -4503,285 +4192,13 @@ export default function App() {
     },
     [
       contWarEnemyContinent,
-      contWarOpponentType,
       contWarPlayerContinent,
       isAr,
-      mpRoom,
-      myClientId,
       startMatchFromLevel,
     ]
   );
 
-  const launchMultiplayerRoomMatch = useCallback(
-    (room: RoomSnapshot) => {
-      cwSeriesRef.current = null;
-      setCwSeries(null);
-      setCwVsIntro(null);
-      if (room.gameMode !== 'continent_wars') {
-        contWarSessionRef.current = null;
-        setContWarSession(null);
-      }
-      sound.unlock();
-      sound.playBoing();
-      const myInfo = room.players.find((p) => p.id === myClientId) ?? room.players[0];
-      const mySlot = myInfo ? myInfo.slot : 0;
-      const arena = generateDeterministicArenaStates(room.seed, room.maxPlayers, room.mapAreaKm2);
-      const modeMap: Record<RoomModeId, GameModeId> = {
-        standard: 'campaign',
-        blitz: 'blitz',
-        survival: 'survival',
-        siege: 'siege',
-        boss: 'boss',
-        team2v2: 'team2v2',
-        team3v3: 'team3v3',
-        country_wars: 'country_wars',
-        country_wars_2v2: 'country_wars',
-        continent_wars: 'continent_wars',
-      };
-      const resolvedMode = modeMap[room.gameMode] ?? 'campaign';
-
-      let teamMap: Record<string, number> | null = null;
-      let bossFaction: Faction | null = null;
-      const activeAiFactions: Faction[] = [];
-      const humanSlots = new Set(room.players.map((p) => p.slot));
-
-      const factionCountries: Partial<Record<Faction, string>> = {};
-      const usedCountryCodes = new Set<string>();
-      for (const pl of room.players) {
-        const f = slotToFaction(pl.slot, mySlot);
-        const code = (pl.countryCode || save.countryCode || 'EG').toUpperCase();
-        factionCountries[f] = code;
-        usedCountryCodes.add(code);
-      }
-      const fallbackPool = COUNTRY_WARS_NATIONS.map((n) => n.code);
-      let poolIdx = 0;
-      for (let slot = 0; slot < room.maxPlayers; slot++) {
-        const f = slotToFaction(slot, mySlot);
-        if (!factionCountries[f]) {
-          while (poolIdx < fallbackPool.length && usedCountryCodes.has(fallbackPool[poolIdx])) {
-            poolIdx++;
-          }
-          const pick = fallbackPool[poolIdx % fallbackPool.length];
-          poolIdx++;
-          factionCountries[f] = pick;
-          usedCountryCodes.add(pick);
-        }
-      }
-
-      if (room.gameMode === 'boss') {
-        teamMap = {};
-        const usedFactions = new Set<Faction>();
-        for (const pl of room.players) {
-          const f = slotToFaction(pl.slot, mySlot);
-          teamMap[f] = 0;
-          usedFactions.add(f);
-        }
-        const candidateEnemies: Faction[] = ['enemy5', 'enemy4', 'enemy3', 'enemy2', 'enemy1'];
-        bossFaction = candidateEnemies.find((f) => !usedFactions.has(f)) ?? 'enemy5';
-        teamMap[bossFaction] = 1;
-        if (room.hostId === myClientId) {
-          activeAiFactions.push(bossFaction);
-        }
-      } else {
-        if (room.gameMode === 'team2v2' || room.gameMode === 'team3v3' || room.gameMode === 'country_wars_2v2') {
-          teamMap = {};
-          for (let slot = 0; slot < room.maxPlayers; slot++) {
-            const f = slotToFaction(slot, mySlot);
-            teamMap[f] =
-              room.gameMode === 'team2v2' || room.gameMode === 'country_wars_2v2'
-                ? slot % 2
-                : slot < 3
-                ? 0
-                : 1;
-          }
-        }
-        if (room.hostId === myClientId) {
-          for (let slot = 0; slot < room.maxPlayers; slot++) {
-            if (!humanSlots.has(slot)) {
-              activeAiFactions.push(slotToFaction(slot, mySlot));
-            }
-          }
-        }
-      }
-
-      const playersLabel = isAr ? `${room.maxPlayers} لاعبين` : `${room.maxPlayers}P`;
-      const roomSpeedMult =
-        room.gameSpeed === 'turbo' ? 1.75 : room.gameSpeed === 'fast' ? 1.35 : 1;
-      const customCountry =
-        room.mapId && room.mapId !== 'arena'
-          ? WORLD_COUNTRIES.find((c) => c.code === room.mapId)
-          : undefined;
-
-      let level: LevelDef;
-      let resolvedWatermark = `${playersLabel} · ${formatAreaKm2(room.mapAreaKm2)}`;
-      let resolvedCountryCode = factionCountries.player ?? save.countryCode ?? 'ARENA';
-
-      if (customCountry) {
-        const baseCountryLevel = getLevelDefForCountry(customCountry, 0);
-        const sortedIndices = baseCountryLevel.states
-          .map((st, idx) => ({ idx, x: st.nodePos?.x ?? st.polygon[0]?.x ?? 0 }))
-          .sort((a, b) => a.x - b.x)
-          .map((e) => e.idx);
-        const slotPickSet = new Map<number, number>();
-        for (let slot = 0; slot < room.maxPlayers; slot++) {
-          const pickPos = Math.min(
-            sortedIndices.length - 1,
-            Math.floor((slot * sortedIndices.length) / Math.max(1, room.maxPlayers))
-          );
-          slotPickSet.set(sortedIndices[pickPos], slot);
-        }
-        const countryDisplay = getLocalizedCountryName(
-          customCountry.code,
-          customCountry.name,
-          lang,
-          langMeta.bcp47
-        );
-        resolvedWatermark = `${countryDisplay} · ${playersLabel}`;
-        if (resolvedMode !== 'country_wars') {
-          resolvedCountryCode = customCountry.code;
-        }
-        level = {
-          ...baseCountryLevel,
-          name: `${countryDisplay} (${room.code})`,
-          regionLabel: `${playersLabel} · ${formatAreaKm2(customCountry.areaKm2)}`,
-          reward: 200,
-          states: baseCountryLevel.states.map((st, idx) => {
-            const slotOwner = slotPickSet.get(idx);
-            const owner: Faction =
-              slotOwner !== undefined
-                ? room.gameMode === 'boss'
-                  ? humanSlots.has(slotOwner)
-                    ? slotToFaction(slotOwner, mySlot)
-                    : 'neutral'
-                  : slotToFaction(slotOwner, mySlot)
-                : 'neutral';
-            return {
-              ...st,
-              owner,
-              troops: slotOwner !== undefined && resolvedMode === 'country_wars' ? 18 : slotOwner !== undefined ? 15 : Math.min(12, Math.max(5, st.troops)),
-            };
-          }),
-        };
-      } else if (room.gameMode === 'continent_wars') {
-        const pCont = (['Africa', 'Asia', 'Europe', 'Americas', 'Australia'].includes(room.playerContinent || '')
-          ? room.playerContinent
-          : contWarPlayerContinent) as ContinentWarId;
-        const otherConts = CONTINENT_WAR_DEFS.map((d) => d.id).filter((id) => id !== pCont);
-        const eCont = (['Africa', 'Asia', 'Europe', 'Americas', 'Australia'].includes(room.enemyContinent || '') &&
-        room.enemyContinent !== pCont
-          ? room.enemyContinent
-          : otherConts[0]) as ContinentWarId;
-        const voiceEnabled = room.players.length > 1;
-        const homeDef = getContinentWarDef(pCont);
-        const enemyDef = getContinentWarDef(eCont);
-        const nextSession: ContinentWarSessionState = {
-          active: true,
-          phase: 'clearing_home_territory',
-          playerContinent: pCont,
-          enemyContinent: eCont,
-          opponentMode: voiceEnabled ? 'real_players' : 'bots',
-          voiceChatEnabled: voiceEnabled,
-          homeTotalTerritories: homeDef.territoriesCount,
-          homeTerritoriesCleared: 0,
-          enemyTotalTerritories: enemyDef.territoriesCount,
-          enemyTerritoriesCleared: 0,
-          status: 'in_progress',
-          rewardCoins: 200,
-          bonusAwarded: false,
-          phase1JustCompleted: false,
-        };
-        contWarSessionRef.current = nextSession;
-        setContWarSession(nextSession);
-        setSave((prev) => ({
-          ...prev,
-          activeContinentWarSession: nextSession,
-        }));
-
-        const contDef = getContinentWarDef(pCont);
-        const genLevel = generateContinentWarLevelConfig({
-          continentId: pCont,
-          phase: 'clearing_home_territory',
-          isAr,
-          seed: room.seed,
-          playerCount: Math.max(2, Math.min(4, room.maxPlayers)),
-        });
-        const sortedIndices = genLevel.states
-          .map((st, idx) => ({ idx, x: st.nodePos?.x ?? st.polygon[0]?.x ?? 0 }))
-          .sort((a, b) => a.x - b.x)
-          .map((e) => e.idx);
-        const slotPickSet = new Map<number, number>();
-        for (let slot = 0; slot < Math.max(2, Math.min(4, room.maxPlayers)); slot++) {
-          const pickPos = Math.min(
-            sortedIndices.length - 1,
-            Math.floor((slot * sortedIndices.length) / Math.max(1, room.maxPlayers))
-          );
-          slotPickSet.set(sortedIndices[pickPos], slot);
-        }
-        const contLabel = isAr ? contDef.nameAr : contDef.nameEn;
-        resolvedWatermark = `${contDef.emoji} ${contLabel} (${room.code})`;
-        resolvedCountryCode = pCont.toUpperCase();
-        level = {
-          id: 1,
-          name: `${contLabel} (${room.code})`,
-          regionLabel: genLevel.regionLabel,
-          reward: genLevel.reward,
-          aiIntervalMin: genLevel.aiIntervalMin,
-          aiIntervalMax: genLevel.aiIntervalMax,
-          aiMultiChance: genLevel.aiMultiChance,
-          states: genLevel.states.map((st, idx) => {
-            const slotOwner = slotPickSet.get(idx);
-            return {
-              name: st.name,
-              polygon: st.polygon,
-              nodePos: st.nodePos,
-              owner: slotOwner !== undefined ? slotToFaction(slotOwner, mySlot) : 'neutral',
-              troops: slotOwner !== undefined ? 20 : st.troops,
-            };
-          }),
-        };
-      } else {
-        level = {
-          id: 1,
-          name: `${isAr ? 'ساحة' : 'Arena'} ${room.code}`,
-          regionLabel: `${playersLabel} · ${formatAreaKm2(room.mapAreaKm2)}`,
-          reward: 200,
-          aiIntervalMin: 1.5,
-          aiIntervalMax: 2.5,
-          aiMultiChance: 0.4,
-          states: arena.map((a) => ({
-            name: getLocalizedSectorName(a.name, isAr),
-            polygon: a.polygon,
-            nodePos: a.nodePos,
-            owner:
-              room.gameMode === 'boss'
-                ? a.slotOwner >= 0 && humanSlots.has(a.slotOwner)
-                  ? slotToFaction(a.slotOwner, mySlot)
-                  : 'neutral'
-                : slotToFaction(a.slotOwner, mySlot),
-            troops: a.slotOwner >= 0 && resolvedMode === 'country_wars' ? 18 : a.troops,
-          })),
-        };
-      }
-
-      startMatchFromLevel({
-        level,
-        countryCode: resolvedCountryCode,
-        watermark: resolvedWatermark,
-        mode: resolvedMode,
-        isMultiplayer: true,
-        isMpHost: room.hostId === myClientId,
-        mySlot,
-        teamMap,
-        activeAiFactions,
-        bossFaction,
-        factionCountries,
-        roomSpeedMult,
-      });
-    },
-    [isAr, lang, langMeta.bcp47, myClientId, save.countryCode, startMatchFromLevel]
-  );
-
-  const applyPowerupEffect = useCallback((kind: PowerupKind, isPlayerCaster: boolean, broadcast: boolean) => {
+  const applyPowerupEffect = useCallback((kind: PowerupKind, isPlayerCaster: boolean, _broadcast: boolean) => {
     const sim = simRef.current;
     if (!sim || sim.phase !== 'playing') return;
     if (isPlayerCaster) {
@@ -4790,9 +4207,6 @@ export default function App() {
       sim.powerupCooldowns[kind] = cdMap[kind];
       setPowerupCooldowns({ ...sim.powerupCooldowns });
       sound.playCaptureCartoon(true);
-      if (broadcast && sim.isMultiplayer) {
-        mpClient.sendPowerup(kind);
-      }
     }
     if (replayRecorderRef.current && !replayRecorderRef.current.saved) {
       replayRecorderRef.current.events.push({
@@ -4868,391 +4282,10 @@ export default function App() {
     }
   }, [areAllies, showToast]);
 
-  // Monitor Internet / Mobile Data connectivity + preload Ball Skins
+  // Preload local Ball Skins on startup (100% offline)
   useEffect(() => {
     preloadAllBallSkinImages();
-    const syncOnlineStatus = () => {
-      const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
-      setIsOnline(onlineNow);
-      if (onlineNow) {
-        mpClient.connect();
-        mpClient.listLanRooms();
-      }
-    };
-    window.addEventListener('online', syncOnlineStatus);
-    window.addEventListener('offline', syncOnlineStatus);
-    return () => {
-      window.removeEventListener('online', syncOnlineStatus);
-      window.removeEventListener('offline', syncOnlineStatus);
-    };
   }, []);
-
-  // Connect WebSocket Multiplayer, Matchmaking, Turn-Based Voice Chat & Clan Wars
-  useEffect(() => {
-    mpClient.connect();
-    mpClient.listLanRooms();
-    mpClient.send({
-      type: 'clan:list',
-      playerName: save.playerName,
-      avatarId: save.avatarId,
-      frameId: save.frameId,
-    });
-  }, []);
-
-  // Register live social presence whenever identity or friend list changes
-  useEffect(() => {
-    if (!myClientId) return;
-    mpClient.registerPlayer({
-      playerCode: save.playerCode,
-      playerName:
-        save.playerName === 'Commander' && isAr
-          ? 'قائد ميداني'
-          : save.playerName || (isAr ? 'قائد ميداني' : 'Commander'),
-      countryCode: save.countryCode || 'EG',
-      language: lang,
-      avatarId: save.avatarId,
-      frameId: save.frameId,
-      friendCodes: save.friends.map((f) => f.playerCode),
-    });
-  }, [
-    isAr,
-    lang,
-    myClientId,
-    save.avatarId,
-    save.countryCode,
-    save.frameId,
-    save.friends,
-    save.playerCode,
-    save.playerName,
-  ]);
-
-  useEffect(() => {
-    mpClient.setCallbacks({
-      onHello: ({
-        clientId,
-        weeklyContinent: cont,
-        biWeeklyEndsAt: bwEnd,
-        clans,
-        onlineCount: cnt,
-        onlinePlayers: list,
-        leaderboard,
-      }) => {
-        setMyClientId(clientId);
-        setWeeklyContinent(cont);
-        if (bwEnd) setBiWeeklyEndsAt(bwEnd);
-        setClanList(clans);
-        setOnlineCount(cnt);
-        setOnlinePlayers(list);
-        if (leaderboard) setLeaderboardData(leaderboard);
-        if (save.activeClanId) {
-          const exists = clans.some((c) => c.id === save.activeClanId);
-          if (exists) {
-            mpClient.joinClan(save.activeClanId, save.playerName);
-          } else {
-            setActiveClanDetails(null);
-            setSave((p) => ({ ...p, activeClanId: '', selectedClan: '' }));
-          }
-        }
-      },
-      onPresenceDirectory: ({ onlineCount: cnt, onlinePlayers: list }) => {
-        setOnlineCount(cnt);
-        setOnlinePlayers(list);
-      },
-      onFriendPendingSync: (requests) => {
-        if (!requests || requests.length === 0) return;
-        setSave((prev) => {
-          const friendSet = new Set(prev.friends.map((f) => f.playerCode));
-          const existingReq = new Set(prev.incomingFriendRequests.map((r) => r.playerCode));
-          const additions = requests.filter(
-            (r) => !friendSet.has(r.playerCode) && !existingReq.has(r.playerCode)
-          );
-          if (additions.length === 0) return prev;
-          return {
-            ...prev,
-            incomingFriendRequests: [...prev.incomingFriendRequests, ...additions],
-          };
-        });
-      },
-      onFriendRequestReceived: (from) => {
-        if (!from?.playerCode) return;
-        setSave((prev) => {
-          if (
-            prev.friends.some((f) => f.playerCode === from.playerCode) ||
-            prev.incomingFriendRequests.some((r) => r.playerCode === from.playerCode)
-          ) {
-            return prev;
-          }
-          return {
-            ...prev,
-            incomingFriendRequests: [...prev.incomingFriendRequests, from],
-          };
-        });
-        showToast(isAr ? `طلب صداقة جديد من ${from.name}` : `Friend request from ${from.name}`);
-      },
-      onFriendAccepted: (friend) => {
-        if (!friend?.playerCode) return;
-        setSave((prev) => {
-          const already = prev.friends.some((f) => f.playerCode === friend.playerCode);
-          return {
-            ...prev,
-            friends: already
-              ? prev.friends.map((f) => (f.playerCode === friend.playerCode ? friend : f))
-              : [...prev.friends, friend],
-            incomingFriendRequests: prev.incomingFriendRequests.filter(
-              (r) => r.playerCode !== friend.playerCode
-            ),
-            outgoingFriendRequests: prev.outgoingFriendRequests.filter((c) => c !== friend.playerCode),
-          };
-        });
-        showToast(isAr ? `أصبح ${friend.name} صديقك الآن!` : `${friend.name} is now your friend!`);
-      },
-      onFriendError: (err) => {
-        showToast(err);
-      },
-      onDirectMessage: (message) => {
-        if (!message?.id) return;
-        const otherCode =
-          message.fromPlayerCode === save.playerCode
-            ? message.toPlayerCode
-            : message.fromPlayerCode;
-        setSave((prev) => {
-          const existing = prev.dmThreads[otherCode] ?? [];
-          if (existing.some((m) => m.id === message.id)) return prev;
-          return {
-            ...prev,
-            dmThreads: {
-              ...prev.dmThreads,
-              [otherCode]: [...existing.slice(-79), message],
-            },
-          };
-        });
-      },
-      onDmError: (err) => {
-        showToast(err);
-      },
-      onRoomInviteReceived: (invite) => {
-        setRoomInviteBanner(invite);
-      },
-      onRoomInviteSent: ({ targetPlayerCode, roomCode }) => {
-        showToast(
-          isAr
-            ? `تم إرسال دعوة الغرفة ${roomCode} إلى ${targetPlayerCode}`
-            : `Invited ${targetPlayerCode} to room ${roomCode}`
-        );
-      },
-      onCountryWarsQueueStatus: ({ queuedCount }) => {
-        setCwQueueCount(queuedCount);
-      },
-      onCountryWarsMatched: (room) => {
-        setCwSearching(false);
-        setCwQueueCount(0);
-        setMpRoom(room);
-        showToast(
-          isAr
-            ? `تمت مطابقة حرب الدول (${room.code})!`
-            : `Country Wars Match Ready (${room.code})!`
-        );
-        if (room.hostId === mpClient.getClientId()) {
-          mpClient.startRoom();
-        }
-      },
-      onContinentWarsQueueStatus: ({ queuedCount }) => {
-        setContWarQueueCount(queuedCount);
-      },
-      onContinentWarsMatched: (room) => {
-        setContWarSearching(false);
-        setContWarQueueCount(0);
-        setMpRoom(room);
-        showToast(
-          isAr
-            ? `تمت مطابقة حرب القارات (${room.code})! المحادثة الصوتية مفعّلة`
-            : `Continent Wars Match Ready (${room.code})! Voice Chat Active`
-        );
-        if (room.hostId === mpClient.getClientId()) {
-          mpClient.startRoom();
-        }
-      },
-      onRoomState: (room) => {
-        setMpRoom(room);
-        if (room) {
-          setVoiceSpeaker({ id: room.activeSpeakerId, name: room.activeSpeakerName });
-        } else {
-          setVoiceSpeaker({ id: null, name: null });
-        }
-      },
-      onRoomStarted: (room) => {
-        setMpRoom(room);
-        setMatchSearching(false);
-        setCwSearching(false);
-        launchMultiplayerRoomMatch(room);
-      },
-      onLanRoomsDirectory: (rooms) => {
-        setLanRooms(rooms);
-      },
-      onRoomError: (err) => {
-        if (lang === 'ar' || lang === 'fa') {
-          const arErrMap: Record<string, string> = {
-            'Room code not found.': 'رمز الغرفة غير موجود.',
-            'Match already in progress.': 'المباراة قيد التشغيل بالفعل.',
-            'Room is full.': 'الغرفة ممتلئة.',
-            'This LAN room requires the same Wi-Fi network.': 'تتطلب غرفة الشبكة المحلية الاتصال بنفس شبكة الواي فاي.',
-            'Room requires the matching Wi-Fi network name.': 'يرجى إدخال اسم شبكة الواي فاي المطابق للغرفة.',
-          };
-          showToast(arErrMap[err] ?? err);
-        } else {
-          showToast(err);
-        }
-      },
-      onMatchmakingStatus: (status) => {
-        setMatchedQueueCount(status.matchedCount);
-      },
-      onMatchmakingMatched: ({ room }) => {
-        setMatchSearching(false);
-        setMpRoom(room);
-        showToast(
-          lang === 'ar' || lang === 'fa'
-            ? `تمت المطابقة: ${room.players.length} لاعبين (${room.code})!`
-            : `Matched ${room.players.length} Players (${room.code})!`
-        );
-      },
-      onVoiceState: ({ activeSpeakerId, activeSpeakerName }) => {
-        setVoiceSpeaker({ id: activeSpeakerId, name: activeSpeakerName });
-      },
-      onVoiceBusy: ({ activeSpeakerName }) => {
-        showToast(
-          lang === 'ar' || lang === 'fa'
-            ? `القناة مشغولة (${activeSpeakerName})`
-            : `Voice Busy · In Use (${activeSpeakerName})`
-        );
-      },
-      onVoiceError: (err) => {
-        showToast(
-          lang === 'ar' || lang === 'fa'
-            ? err.includes('Microphone')
-              ? 'تعذر الوصول إلى الميكروفون.'
-              : err.includes('bot') || err.includes('solo')
-              ? 'المحادثة الصوتية معطّلة ضد البوتات وتعمل مع اللاعبين الحقيقيين فقط.'
-              : err
-            : err
-        );
-      },
-      onRemoteDispatch: ({ slot, sourceIds, targetId }) => {
-        const sim = simRef.current;
-        if (!sim || sim.phase !== 'playing') return;
-        const senderFaction = slotToFaction(slot, sim.mySlot);
-        const dispatched: number[] = [];
-        for (const sid of sourceIds) {
-          const st = sim.states[sid];
-          if (st && st.owner === senderFaction && st.troops > 0) {
-            dispatchFromState(st, targetId);
-            dispatched.push(sid);
-          }
-        }
-        if (dispatched.length > 0 && replayRecorderRef.current && !replayRecorderRef.current.saved) {
-          replayRecorderRef.current.events.push({
-            t: Number(sim.elapsed.toFixed(1)),
-            k: 'm',
-            f: factionToReplayCode(senderFaction),
-            s: dispatched,
-            d: targetId,
-          });
-        }
-      },
-      onRemotePowerup: ({ powerup }) => {
-        applyPowerupEffect(powerup, false, false);
-      },
-      onMapEventSpawn: ({ kind, seedRoll, duration }) => {
-        spawnDynamicEventInSim(kind, seedRoll, duration);
-      },
-      onStateSnapshot: (remoteStates) => {
-        const sim = simRef.current;
-        if (!sim || sim.isMpHost || sim.phase !== 'playing') return;
-        for (const rs of remoteStates) {
-          const st = sim.states[rs.id];
-          if (!st) continue;
-          st.owner = slotToFaction(rs.slotOwner, sim.mySlot);
-          st.troops = rs.troops;
-        }
-      },
-      onClanDirectory: ({ weeklyContinent: cont, biWeeklyEndsAt: bwEnd, clans }) => {
-        setWeeklyContinent(cont);
-        if (bwEnd) setBiWeeklyEndsAt(bwEnd);
-        setClanList(clans);
-      },
-      onClanJoined: ({ clan, clans }) => {
-        setActiveClanDetails(clan);
-        setClanList(clans);
-        setSave((p) => ({ ...p, selectedClan: clan.name, activeClanId: clan.id }));
-      },
-      onClanLeft: ({ clans }) => {
-        setActiveClanDetails(null);
-        setClanList(clans);
-        setSave((p) => ({ ...p, selectedClan: '', activeClanId: '' }));
-        showToast(isAr ? 'تمت مغادرة العشيرة' : 'Left clan');
-      },
-      onClanKicked: ({ clanName, clans }) => {
-        setActiveClanDetails(null);
-        setClanList(clans);
-        setSave((p) => ({ ...p, selectedClan: '', activeClanId: '' }));
-        sound.playExplosionBoom(false);
-        showToast(
-          isAr
-            ? `تمت إزالتك من عشيرة ${clanName}`
-            : `You were removed from ${clanName}`
-        );
-      },
-      onClanError: (err) => {
-        showToast(err);
-      },
-      onClanCycleReward: (reward) => {
-        setSave((p) => ({ ...p, coins: p.coins + reward.memberShare }));
-        sound.playVictoryFanfare();
-        showToast(
-          isAr
-            ? `مكافأة بطولة العشائر (#${reward.rank}): +${reward.memberShare.toLocaleString()} عملة!`
-            : `Clan War Reward (#${reward.rank}): +${reward.memberShare.toLocaleString()} Coins (Equal Split)!`
-        );
-      },
-      onClanMessage: ({ clanId, message }) => {
-        setActiveClanDetails((cur) => {
-          if (!cur || cur.id !== clanId) return cur;
-          if (cur.messages.some((m) => m.id === message.id)) return cur;
-          return { ...cur, messages: [...cur.messages.slice(-39), message] };
-        });
-      },
-      onLeaderboardDirectory: (data) => {
-        setLeaderboardData(data);
-      },
-      onLeaderboardCycleReward: (reward) => {
-        setSave((p) => ({
-          ...p,
-          coins: p.coins + reward.coins,
-          badgeCounts: {
-            ...p.badgeCounts,
-            [reward.badgeTier]: (p.badgeCounts[reward.badgeTier] ?? 0) + 1,
-          },
-        }));
-        sound.playVictoryFanfare();
-        showToast(
-          isAr
-            ? `مكافأة الترتيب العالمي (#${reward.rank}): +${reward.coins.toLocaleString()} عملة + وسام!`
-            : `Global Rank #${reward.rank} Reward: +${reward.coins.toLocaleString()} Coins + Rank Badge!`
-        );
-      },
-    });
-  }, [
-    applyPowerupEffect,
-    isAr,
-    lang,
-    launchMultiplayerRoomMatch,
-    save.activeClanId,
-    save.avatarId,
-    save.frameId,
-    save.playerCode,
-    save.playerName,
-    showToast,
-    spawnDynamicEventInSim,
-  ]);
 
   // Coordinate projection (fullscreen camera centered on player)
   const toScreen = (lx: number, ly: number, v: typeof viewRef.current): Point => ({
@@ -6518,7 +5551,7 @@ export default function App() {
             if (!units[i].alive) fastRemoveAt(units, i);
           }
 
-          // 4. AI Opponents (up to 5 AI factions, respecting Freeze power-up & multiplayer human slots)
+          // 4. AI Opponents (up to 5 AI factions, respecting Freeze power-up)
           if (sim.powerups.freezeTimer <= 0) {
             for (const f of sim.activeAiFactions) {
               sim.aiTimers[f] -= dt;
@@ -6527,21 +5560,6 @@ export default function App() {
                 sim.aiTimers[f] = sim.level.aiIntervalMin + Math.random() * span;
                 runAI(f, sim);
               }
-            }
-          }
-
-          // Host Multiplayer Snapshot Sync every 0.75s
-          if (sim.isMultiplayer && sim.isMpHost) {
-            sim.snapshotTimer += dt;
-            if (sim.snapshotTimer >= 0.75) {
-              sim.snapshotTimer = 0;
-              mpClient.sendSnapshot(
-                states.map((s) => ({
-                  id: s.id,
-                  slotOwner: factionToSlot(s.owner, sim.mySlot),
-                  troops: s.troops,
-                }))
-              );
             }
           }
 
@@ -6757,9 +5775,6 @@ export default function App() {
                   }));
                 }
                 sound.playVictoryFanfare();
-                if (save.activeClanId) {
-                  mpClient.reportClanVictoryPoints(sim.isMultiplayer ? 50 : 25);
-                }
                 const confettiColors = ['#38A3FF', '#FFCA28', '#22C55E', '#FF5252', '#AB47BC', '#FB8C00', '#FFFFFF'];
                 const spanW = (view.width * 0.72) / Math.max(0.5, view.scale);
                 const spanH = (view.height * 0.58) / Math.max(0.5, view.scale);
@@ -8198,7 +7213,7 @@ export default function App() {
       window.removeEventListener('resize', updateCanvasSize);
       window.removeEventListener('orientationchange', updateCanvasSize);
     };
-  }, [screen, areAllies, buildFullscreenView, captureStateInstantly, clampCameraToViewport, computePlayerCameraTarget, computeStats, flushMatchStatsToSave, save.activeClanId, showToast, spawnDynamicEventInSim]);
+  }, [screen, areAllies, buildFullscreenView, captureStateInstantly, clampCameraToViewport, computePlayerCameraTarget, computeStats, flushMatchStatsToSave, showToast, spawnDynamicEventInSim]);
 
   // ==========================================================================
   // POINTER INPUT HANDLERS
@@ -8452,9 +7467,6 @@ export default function App() {
           if (tutorialStep === 'in_match_drag') {
             setTutorialStep('upgrades_open');
           }
-          if (sim.isMultiplayer) {
-            mpClient.sendDispatch(dispatchedSources, targetId);
-          }
         }
       }
     }
@@ -8575,44 +7587,10 @@ export default function App() {
     setIsCollectingReward(true);
     sound.unlock();
     const sim = simRef.current;
-    const isMp = Boolean(sim?.isMultiplayer);
     const baseReward = sim?.level.reward ?? currentLevel.reward;
-    const reward =
-      ((sim?.powerups.doubleCoinsTimer ?? 0) > 0 ? baseReward * 2 : baseReward) *
-      (victoryAdClaimed ? 3 : 1);
-
-    if (isMp) {
-      mpClient.reportClanVictoryPoints(60);
-      setSave((prev) => {
-        const todayKey = new Date().toISOString().slice(0, 10);
-        const sameDay = prev.dailyMissionDate === todayKey;
-        return {
-          ...prev,
-          profileXp: prev.profileXp + 75,
-          totalWins: prev.totalWins + 1,
-          playerScore: prev.playerScore + 120,
-          dailyMissionDate: todayKey,
-          dailyWins: (sameDay ? prev.dailyWins : 0) + 1,
-        };
-      });
-      triggerFlyingCoins(reward, () => {
-        recordMatchCompletionAndMaybeShowInterstitial(() => {
-          mpClient.leaveRoom();
-          setMpRoom(null);
-          setScreen('lobby');
-          setActiveLobbyTab('battle');
-        });
-      });
-      return;
-    }
+    const reward = (sim?.powerups.doubleCoinsTimer ?? 0) > 0 ? baseReward * 2 : baseReward;
 
     const isContWarVictory = sim?.gameMode === 'continent_wars';
-
-    if (!isContWarVictory) {
-      mpClient.reportClanVictoryPoints(35);
-    } else {
-      mpClient.reportClanVictoryPoints(45);
-    }
 
     const prevList = save.completedLevelsByCountry[currentCountry.code] ?? [];
     const updatedList = prevList.includes(clampedSelectedLevelIdx)
@@ -8684,34 +7662,32 @@ export default function App() {
     });
 
     triggerFlyingCoins(reward, () => {
-      recordMatchCompletionAndMaybeShowInterstitial(() => {
-        if (!isContWarVictory) {
-          if ((conqueredNationNow || newlyUnlockedNextCountry) && selectedCountryIdx + 1 < WORLD_COUNTRIES.length) {
-            const nextCIdx = selectedCountryIdx + 1;
-            const nextCountry = WORLD_COUNTRIES[nextCIdx];
-            const nextLocalized = getLocalizedCountryName(nextCountry.code, nextCountry.name, lang, langMeta.bcp47);
-            if (conqueredNationNow) {
-              setSelectedCountryIdx(nextCIdx);
-              setSelectedLevelIdx(0);
-            } else {
-              setSelectedLevelIdx(Math.min(totalCountryLevels - 1, clampedSelectedLevelIdx + 1));
-            }
-            showToast(
-              isAr
-                ? `تم فتح ${countryCodeToFlag(nextCountry.code)} ${nextLocalized}!`
-                : `Unlocked ${countryCodeToFlag(nextCountry.code)} ${nextLocalized}!`
-            );
+      if (!isContWarVictory) {
+        if ((conqueredNationNow || newlyUnlockedNextCountry) && selectedCountryIdx + 1 < WORLD_COUNTRIES.length) {
+          const nextCIdx = selectedCountryIdx + 1;
+          const nextCountry = WORLD_COUNTRIES[nextCIdx];
+          const nextLocalized = getLocalizedCountryName(nextCountry.code, nextCountry.name, lang, langMeta.bcp47);
+          if (conqueredNationNow) {
+            setSelectedCountryIdx(nextCIdx);
+            setSelectedLevelIdx(0);
           } else {
             setSelectedLevelIdx(Math.min(totalCountryLevels - 1, clampedSelectedLevelIdx + 1));
           }
+          showToast(
+            isAr
+              ? `تم فتح ${countryCodeToFlag(nextCountry.code)} ${nextLocalized}!`
+              : `Unlocked ${countryCodeToFlag(nextCountry.code)} ${nextLocalized}!`
+          );
+        } else {
+          setSelectedLevelIdx(Math.min(totalCountryLevels - 1, clampedSelectedLevelIdx + 1));
         }
-        cwSeriesRef.current = null;
-        setCwSeries(null);
-        contWarSessionRef.current = null;
-        setContWarSession(null);
-        setScreen('lobby');
-        setActiveLobbyTab('battle');
-      });
+      }
+      cwSeriesRef.current = null;
+      setCwSeries(null);
+      contWarSessionRef.current = null;
+      setContWarSession(null);
+      setScreen('lobby');
+      setActiveLobbyTab('battle');
     });
   };
 
@@ -8837,40 +7813,7 @@ export default function App() {
   const computedPlayerScore =
     save.playerScore + save.totalWins * 50 + conqueredCountriesCount * 200 + save.totalTerritoriesCaptured * 5;
 
-  useEffect(() => {
-    if (!myClientId) return;
-    mpClient.submitLeaderboardScore({
-      score: computedPlayerScore,
-      wins: save.totalWins,
-      countriesConquered: conqueredCountriesCount,
-      clanName: save.selectedClan || '',
-      badgeCounts: save.badgeCounts,
-    });
-  }, [
-    myClientId,
-    computedPlayerScore,
-    save.totalWins,
-    conqueredCountriesCount,
-    save.selectedClan,
-    save.badgeCounts,
-  ]);
-
-  const myGlobalRank = leaderboardData.entries.find((e) => e.playerCode === save.playerCode)?.rank ?? 1;
-  const isClanLeader = Boolean(
-    activeClanDetails?.members.some(
-      (m) => m.role === 'leader' && (m.playerCode === save.playerCode || m.name === save.playerName)
-    )
-  );
   const activeTutorialPrompt = getTutorialStepPrompt(tutorialStep, lang);
-  const filteredClans = clanList.filter((c) => {
-    const q = clanSearchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      c.name.toLowerCase().includes(q) ||
-      c.code.toLowerCase().includes(q) ||
-      c.tag.toLowerCase().includes(q)
-    );
-  });
 
   // Check unlocked frames dynamically from Profile Level or Career Quests
   const isFrameUnlocked = (fId: AvatarFrameId): boolean => {
@@ -9039,35 +7982,6 @@ export default function App() {
               </p>
             </div>
 
-            {/* Internet / Mobile Data Status Verification */}
-            {!isOnline && (
-              <div className="w-full max-w-[360px] rounded-2xl bg-amber-500/15 border border-amber-400/50 px-3.5 py-2.5 text-center space-y-1.5">
-                <div className="flex items-center justify-center gap-1.5 text-amber-300 font-display font-bold text-xs">
-                  <WifiOff className="w-4 h-4 shrink-0" />
-                  <span>Internet / Mobile Data Required for Global Servers</span>
-                </div>
-                <p className="text-[11px] text-sky-100/80 leading-snug">
-                  Connect to Wi-Fi or Mobile Data for online matchmaking &amp; clans. Same-Wi-Fi LAN rooms remain supported locally.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
-                    setIsOnline(onlineNow);
-                    if (onlineNow) {
-                      mpClient.connect();
-                      showToast('Connected!');
-                    } else {
-                      showToast('No internet connection detected');
-                    }
-                  }}
-                  className="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[11px] cursor-pointer"
-                >
-                  Check Connection
-                </button>
-              </div>
-            )}
-
             {/* Strictly English Primary CTA Button with First-Launch Animated Guide Hand */}
             <div className="relative w-full max-w-[340px]">
               <button
@@ -9135,15 +8049,6 @@ export default function App() {
                 <Globe className="w-4 h-4 text-[#38A3FF]" />
                 <span>{lang.toUpperCase()}</span>
               </button>
-              {/* Real-Time Synchronized Online Players Counter */}
-              <div
-                className="h-9 sm:h-10 px-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-1.5 text-emerald-800 font-display font-bold text-xs tabular-nums whitespace-nowrap shrink-0"
-                title={isAr ? 'اللاعبون المتصلون الآن' : 'Live Online Players'}
-              >
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                <span>{onlineCount}</span>
-                <span className="hidden sm:inline">{isAr ? 'متصل' : 'Online'}</span>
-              </div>
             </div>
 
             {/* Vertically Stacked Large Geometric Avatar ABOVE Large Player Name */}
@@ -9220,41 +8125,10 @@ export default function App() {
             </div>
           </header>
 
-          {/* Internet & Mobile Data Verification Banner */}
-          {!isOnline && (
-            <div className="relative z-20 shrink-0 mx-3 sm:mx-6 mt-2 px-3.5 py-2 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 shadow-xs">
-              <div className="flex items-center gap-2 text-amber-900 text-xs font-display font-bold">
-                <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>
-                  {isAr
-                    ? 'لا يوجد اتصال بالإنترنت أو بيانات الهاتف — المطلوب للمباريات العالمية والعشائر (الشبكة المحلية Wi-Fi متاحة).'
-                    : 'Internet / Mobile Data required for global matches & clans (Local Wi-Fi LAN rooms work on the same router).'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
-                  setIsOnline(onlineNow);
-                  if (onlineNow) {
-                    mpClient.connect();
-                    mpClient.listLanRooms();
-                    showToast(isAr ? 'تم استعادة الاتصال!' : 'Connection restored!');
-                  } else {
-                    showToast(isAr ? 'تحقق من الواي فاي أو بيانات الهاتف' : 'Still offline — check Wi-Fi or Mobile Data');
-                  }
-                }}
-                className="px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-display font-bold text-[11px] cursor-pointer shrink-0"
-              >
-                {isAr ? 'فحص الاتصال' : 'Retry'}
-              </button>
-            </div>
-          )}
-
           {/* Center Lobby Content Area */}
           <div
             style={{
-              paddingBottom: `calc(5.25rem + ${bannerHeightDp}px + env(safe-area-inset-bottom))`,
+              paddingBottom: 'calc(5.25rem + env(safe-area-inset-bottom))',
             }}
             className="relative flex-1 min-h-0 flex flex-col items-center justify-start sm:justify-between px-3 sm:px-5 pt-2.5 sm:pt-3 overflow-y-auto overscroll-contain touch-pan-y"
           >
@@ -9625,10 +8499,10 @@ export default function App() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5">
                       <div>
                         <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                          {isAr ? 'الدولة التي تمثلها' : 'Representing Nation'}
+                          {isAr ? 'الدولة التي تمثلها (ضد الذكاء الاصطناعي)' : 'Representing Nation (vs. AI)'}
                         </label>
                         <select
                           value={cwCountryCode}
@@ -9650,38 +8524,6 @@ export default function App() {
                             </option>
                           ))}
                         </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                          {isAr ? 'نوع الخصوم' : 'Opponent Type'}
-                        </label>
-                        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCwOpponentType('bots');
-                              if (cwSearching) {
-                                mpClient.cancelCountryWarsQueue();
-                                setCwSearching(false);
-                              }
-                            }}
-                            className={`py-1.5 rounded-lg font-display font-bold text-xs cursor-pointer transition-all ${
-                              cwOpponentType === 'bots' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
-                            }`}
-                          >
-                            {isAr ? 'ضد البوتات' : 'Play vs. Bots'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setCwOpponentType('real')}
-                            className={`py-1.5 rounded-lg font-display font-bold text-xs cursor-pointer transition-all ${
-                              cwOpponentType === 'real' ? 'bg-white text-[#38A3FF] shadow-xs' : 'text-slate-600'
-                            }`}
-                          >
-                            {isAr ? 'ضد لاعبين حقيقيين' : 'Play vs. Real Players'}
-                          </button>
-                        </div>
                       </div>
                     </div>
 
@@ -9735,9 +8577,7 @@ export default function App() {
                         </span>
                       </div>
                       <span className="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
-                        {contWarOpponentType === 'real_players'
-                          ? isAr ? '🪙 +200 عملة/فوز · الصوت مفعّل' : '🪙 +200 Coins/Win · Voice Chat ON'
-                          : isAr ? '🪙 +200 عملة/فوز · الصوت معطّل' : '🪙 +200 Coins/Win · Voice OFF'}
+                        {isAr ? '🪙 +200 عملة/فوز · ضد الذكاء الاصطناعي' : '🪙 +200 Coins/Win · vs. AI'}
                       </span>
                     </div>
 
@@ -9810,10 +8650,10 @@ export default function App() {
                       })}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5">
                       <div>
                         <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                          {isAr ? 'القارة المنافسة (المرحلة 2)' : 'Rival Continent Target (Phase 2)'}
+                          {isAr ? 'القارة المنافسة (المرحلة 2 · ضد الذكاء الاصطناعي)' : 'Rival Continent Target (Phase 2 · vs. AI)'}
                         </label>
                         <select
                           value={contWarEnemyContinent}
@@ -9830,41 +8670,6 @@ export default function App() {
                             </option>
                           ))}
                         </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                          {isAr ? 'نمط الخصوم والمحادثة الصوتية' : 'Opponent Mode & Voice Chat'}
-                        </label>
-                        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setContWarOpponentType('bots');
-                              if (contWarSearching) {
-                                mpClient.cancelContinentWarsQueue();
-                                setContWarSearching(false);
-                                setContWarQueueCount(0);
-                              }
-                            }}
-                            className={`py-1.5 px-2 rounded-lg font-display font-bold text-xs cursor-pointer transition-all flex items-center justify-center gap-1 ${
-                              contWarOpponentType === 'bots' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
-                            }`}
-                          >
-                            <MicOff className="w-3 h-3 shrink-0" />
-                            <span>{isAr ? 'ضد البوتات' : 'vs. AI Bots'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setContWarOpponentType('real_players')}
-                            className={`py-1.5 px-2 rounded-lg font-display font-bold text-xs cursor-pointer transition-all flex items-center justify-center gap-1 ${
-                              contWarOpponentType === 'real_players' ? 'bg-white text-[#38A3FF] shadow-xs' : 'text-slate-600'
-                            }`}
-                          >
-                            <Mic className="w-3 h-3 shrink-0" />
-                            <span>{isAr ? 'لاعبون حقيقيون' : 'vs. Real Players'}</span>
-                          </button>
-                        </div>
                       </div>
                     </div>
                   </div>
@@ -9918,54 +8723,13 @@ export default function App() {
                       onClick={() => {
                         sound.unlock();
                         sound.playBoing();
-                        if (cwOpponentType === 'bots') {
-                          startCountryWarsSeriesRound(1);
-                          return;
-                        }
-                        if (cwSearching) {
-                          mpClient.cancelCountryWarsQueue();
-                          setCwSearching(false);
-                          setCwQueueCount(0);
-                          return;
-                        }
-                        const fmtMap: Record<typeof cwFormat, { targetPlayers: number; isTeam2v2: boolean }> = {
-                          '1v1': { targetPlayers: 2, isTeam2v2: false },
-                          '3p': { targetPlayers: 3, isTeam2v2: false },
-                          '2v2': { targetPlayers: 4, isTeam2v2: true },
-                          '4p': { targetPlayers: 4, isTeam2v2: false },
-                          '5p': { targetPlayers: 5, isTeam2v2: false },
-                          '6p': { targetPlayers: 6, isTeam2v2: false },
-                        };
-                        const cfg = fmtMap[cwFormat];
-                        setCwSearching(true);
-                        mpClient.joinCountryWarsQueue({
-                          playerCode: save.playerCode,
-                          playerName:
-                            save.playerName === 'Commander' && isAr
-                              ? 'قائد ميداني'
-                              : save.playerName || (isAr ? 'قائد ميداني' : 'Commander'),
-                          avatarId: save.avatarId,
-                          frameId: save.frameId,
-                          countryCode: cwCountryCode,
-                          targetPlayers: cfg.targetPlayers,
-                          isTeam2v2: cfg.isTeam2v2,
-                        });
+                        startCountryWarsSeriesRound(1);
                       }}
-                      className={`flex-1 max-w-[260px] py-3 px-5 rounded-2xl active:translate-y-1 text-white font-display border-2 border-white/70 transition-all cursor-pointer ${
-                        cwOpponentType === 'real' && cwSearching
-                          ? 'bg-gradient-to-b from-rose-500 to-red-600 shadow-[0_6px_0_#991B1B]'
-                          : 'bg-gradient-to-b from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 shadow-[0_6px_0_#0F766E,0_14px_26px_rgba(16,185,129,0.38)] animate-cta-bounce'
-                      }`}
+                      className="flex-1 max-w-[260px] py-3 px-5 rounded-2xl active:translate-y-1 text-white font-display border-2 border-white/70 transition-all cursor-pointer bg-gradient-to-b from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 shadow-[0_6px_0_#0F766E,0_14px_26px_rgba(16,185,129,0.38)] animate-cta-bounce"
                     >
                       <div className="text-base sm:text-lg font-bold leading-tight flex items-center justify-center gap-1.5">
                         <Flag className="w-5 h-5 shrink-0" />
-                        <span>
-                          {cwOpponentType === 'bots'
-                            ? isAr ? 'ابدأ حرب الدول' : 'Launch Country War'
-                            : cwSearching
-                            ? isAr ? `إلغاء البحث (${cwQueueCount})` : `Cancel Queue (${cwQueueCount})`
-                            : isAr ? 'بحث عن خصوم حقيقيين' : 'Find Real Opponents'}
-                        </span>
+                        <span>{isAr ? 'ابدأ حرب الدول' : 'Launch Country War'}</span>
                       </div>
                       <div className="text-[11px] font-bold tracking-wider text-emerald-50 mt-1 whitespace-nowrap truncate">
                         {countryCodeToFlag(cwCountryCode)}{' '}
@@ -9978,60 +8742,24 @@ export default function App() {
                       onClick={() => {
                         sound.unlock();
                         sound.playBoing();
-                        if (contWarOpponentType === 'bots') {
-                          startContinentWarPhase('clearing_home_territory', {
-                            playerContinent: contWarPlayerContinent,
-                            enemyContinent:
-                              contWarEnemyContinent === 'random' ? undefined : contWarEnemyContinent,
-                            opponentMode: 'bots',
-                            fresh: true,
-                          });
-                          return;
-                        }
-                        if (contWarSearching) {
-                          mpClient.cancelContinentWarsQueue();
-                          setContWarSearching(false);
-                          setContWarQueueCount(0);
-                          return;
-                        }
-                        setContWarSearching(true);
-                        mpClient.joinContinentWarsQueue({
-                          playerCode: save.playerCode,
-                          playerName:
-                            save.playerName === 'Commander' && isAr
-                              ? 'قائد ميداني'
-                              : save.playerName || (isAr ? 'قائد ميداني' : 'Commander'),
-                          avatarId: save.avatarId,
-                          frameId: save.frameId,
-                          countryCode: save.countryCode,
+                        startContinentWarPhase('clearing_home_territory', {
                           playerContinent: contWarPlayerContinent,
-                          enemyContinent: contWarEnemyContinent,
-                          targetPlayers: 4,
+                          enemyContinent:
+                            contWarEnemyContinent === 'random' ? undefined : contWarEnemyContinent,
+                          opponentMode: 'bots',
+                          fresh: true,
                         });
                       }}
-                      className={`flex-1 max-w-[270px] py-3 px-5 rounded-2xl active:translate-y-1 text-white font-display border-2 border-white/70 transition-all cursor-pointer ${
-                        contWarOpponentType === 'real_players' && contWarSearching
-                          ? 'bg-gradient-to-b from-rose-500 to-red-600 shadow-[0_6px_0_#991B1B]'
-                          : 'bg-gradient-to-b from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 shadow-[0_6px_0_#4338CA,0_14px_26px_rgba(99,102,241,0.38)] animate-cta-bounce'
-                      }`}
+                      className="flex-1 max-w-[270px] py-3 px-5 rounded-2xl active:translate-y-1 text-white font-display border-2 border-white/70 transition-all cursor-pointer bg-gradient-to-b from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 shadow-[0_6px_0_#4338CA,0_14px_26px_rgba(99,102,241,0.38)] animate-cta-bounce"
                     >
                       <div className="text-base sm:text-lg font-bold leading-tight flex items-center justify-center gap-1.5">
                         <Globe className="w-5 h-5 shrink-0" />
-                        <span>
-                          {contWarOpponentType === 'bots'
-                            ? isAr ? 'حرب قارات جديدة' : 'New Continent War'
-                            : contWarSearching
-                            ? isAr ? `إلغاء البحث (${contWarQueueCount})` : `Cancel Queue (${contWarQueueCount})`
-                            : isAr ? 'مطابقة حرب القارات' : 'Find Continent Rivals'}
-                        </span>
+                        <span>{isAr ? 'حرب قارات جديدة' : 'New Continent War'}</span>
                       </div>
                       <div className="text-[11px] font-bold tracking-wider text-indigo-100 mt-1 whitespace-nowrap truncate">
                         {getContinentWarDef(contWarPlayerContinent).emoji}{' '}
                         {isAr ? getContinentWarDef(contWarPlayerContinent).nameAr : getContinentWarDef(contWarPlayerContinent).nameEn}{' '}
-                        ·{' '}
-                        {contWarOpponentType === 'real_players'
-                          ? isAr ? 'صوت مفعّل (+200/فوز)' : 'Voice ON (+200/Win)'
-                          : isAr ? 'بوتات (+200/فوز)' : 'AI Bots (+200/Win)'}
+                        · {isAr ? 'ضد الذكاء الاصطناعي (+200/فوز)' : 'vs. AI (+200/Win)'}
                       </div>
                     </button>
                   ) : isCurrentCountryUnlocked ? (
@@ -10074,583 +8802,6 @@ export default function App() {
                         {wt.conquerPrev}
                       </div>
                     </button>
-                  )}
-
-                  {/* League / 10-Day Top 200 Leaderboard Badge */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.unlock();
-                      sound.playBoing();
-                      mpClient.fetchLeaderboard();
-                      setShowLeague(true);
-                    }}
-                    className="relative flex flex-col items-center justify-center w-24 py-2 px-2 rounded-2xl bg-white hover:bg-amber-50 border-2 border-slate-200 shadow-[0_4px_0_#CBD5E1] active:translate-y-0.5 transition-all cursor-pointer shrink-0"
-                  >
-                    <Trophy className="w-5 h-5 text-amber-500" />
-                    <span className="font-display text-[11px] font-bold text-slate-700 mt-1 whitespace-nowrap">
-                      {isAr ? 'أفضل 200' : 'Top 200'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Multiplayer Arena (2-6 Players Dynamic Map & Global Language+Gender Matchmaking) */}
-                <div className="w-full bg-white/95 rounded-3xl p-3.5 border border-slate-200 shadow-sm space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Users className="w-4 h-4 text-[#38A3FF]" />
-                      <h3 className="font-display font-bold text-sm text-slate-900">
-                        {isAr ? 'الساحة الجماعية (2–6 لاعبين)' : 'Multiplayer Arena (2–6 Players)'}
-                      </h3>
-                    </div>
-                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                      {(() => {
-                        const preset = AREA_SCALE_PRESETS.find((p) => p.areaKm2 === (mpRoom ? mpRoom.mapAreaKm2 : mpMapAreaKm2));
-                        if (preset) return isAr ? preset.labelAr : preset.labelEn;
-                        return formatAreaKm2(mpRoom ? mpRoom.mapAreaKm2 : mpMapAreaKm2);
-                      })()}
-                    </span>
-                  </div>
-
-                  {!mpRoom ? (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {/* Private Room Create & Join */}
-                        <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-display font-bold text-xs text-slate-800">
-                              {isAr ? 'غرفة خاصة (2-6 لاعبين)' : 'Private Room (2–6 Players)'}
-                            </span>
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {[2, 3, 4, 5, 6].map((cnt) => (
-                                <button
-                                  key={cnt}
-                                  type="button"
-                                  onClick={() => {
-                                    sound.playChainSelect(0);
-                                    setMpPlayersCount(cnt);
-                                    setMpMapAreaKm2(getDefaultAreaForPlayers(cnt));
-                                    if (cnt !== 4 && (mpRoomMode === 'team2v2' || mpRoomMode === 'country_wars_2v2')) {
-                                      setMpRoomMode(mpRoomMode === 'country_wars_2v2' ? 'country_wars' : 'standard');
-                                    } else if (cnt !== 6 && mpRoomMode === 'team3v3') {
-                                      setMpRoomMode('standard');
-                                    }
-                                  }}
-                                  className={`px-2 h-7 rounded-lg font-display font-bold text-[11px] cursor-pointer whitespace-nowrap ${
-                                    mpPlayersCount === cnt
-                                      ? 'bg-[#38A3FF] text-white'
-                                      : 'bg-white text-slate-700 border border-slate-200'
-                                  }`}
-                                >
-                                  {isAr ? `${cnt} لاعبين` : `${cnt}P`}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="text-[11px] font-bold text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1 flex items-center justify-between">
-                            <span>{isAr ? 'توزيع الفرق:' : 'Match Setup:'}</span>
-                            <span className="tabular-nums">
-                              {mpRoomMode === 'team2v2' || mpRoomMode === 'country_wars_2v2'
-                                ? isAr ? '2 ضد 2 (4 لاعبين)' : '2v2 Teams (4 Players)'
-                                : mpRoomMode === 'team3v3'
-                                ? isAr ? '3 ضد 3 (6 لاعبين)' : '3v3 Teams (6 Players)'
-                                : mpPlayersCount === 2
-                                ? isAr ? '1 ضد 1 (لاعبان)' : '1v1 (2 Players)'
-                                : isAr ? `حر للجميع (${mpPlayersCount} لاعبين)` : `${mpPlayersCount}P Free-For-All`}
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <select
-                              value={mpMapAreaKm2}
-                              onChange={(e) => setMpMapAreaKm2(Number(e.target.value))}
-                              aria-label={isAr ? 'حجم الخريطة' : 'Map Scale'}
-                              className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
-                            >
-                              {AREA_SCALE_PRESETS.map((preset) => (
-                                <option key={preset.areaKm2} value={preset.areaKm2}>
-                                  {isAr ? preset.labelAr : preset.labelEn}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              value={mpRoomMode}
-                              onChange={(e) => {
-                                const nextMode = e.target.value as RoomModeId;
-                                setMpRoomMode(nextMode);
-                                if (nextMode === 'team2v2' || nextMode === 'country_wars_2v2') {
-                                  setMpPlayersCount(4);
-                                  setMpMapAreaKm2(getDefaultAreaForPlayers(4));
-                                } else if (nextMode === 'team3v3') {
-                                  setMpPlayersCount(6);
-                                  setMpMapAreaKm2(getDefaultAreaForPlayers(6));
-                                }
-                              }}
-                              aria-label={isAr ? 'وضع الغرفة' : 'Room Mode'}
-                              className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
-                            >
-                              <option value="standard">{isAr ? 'حر للجميع' : 'Free-For-All'}</option>
-                              <option value="country_wars">{isAr ? 'حرب الدول بالأعلام' : 'Country Wars (Flags)'}</option>
-                              <option value="country_wars_2v2">{isAr ? 'حرب الدول 2 ضد 2 (4 لاعبين)' : 'Country Wars 2v2 (4P)'}</option>
-                              <option value="continent_wars">{isAr ? 'حرب القارات' : 'Continent Wars'}</option>
-                              <option value="boss">{isAr ? 'معارك الزعماء العمالقة' : 'Boss Battles (Co-op)'}</option>
-                              <option value="siege">{isAr ? 'وضع الحصار' : 'Siege Mode'}</option>
-                              <option value="blitz">{isAr ? 'بليتز 60ث' : 'Blitz 60s'}</option>
-                              <option value="survival">{isAr ? 'موجات البقاء' : 'Survival Waves'}</option>
-                              <option value="team2v2">{isAr ? 'فرق 2 ضد 2 (4 لاعبين)' : '2v2 Teams (4P)'}</option>
-                              <option value="team3v3">{isAr ? 'فرق 3 ضد 3 (6 لاعبين)' : '3v3 Teams (6P)'}</option>
-                            </select>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <select
-                              value={mpRoomMapId}
-                              onChange={(e) => setMpRoomMapId(e.target.value)}
-                              aria-label={isAr ? 'الخريطة' : 'Map Choice'}
-                              className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
-                            >
-                              <option value="arena">{isAr ? 'ساحة ديناميكية' : 'Dynamic Arena'}</option>
-                              {WORLD_COUNTRIES.slice(0, 45).map((c) => (
-                                <option key={c.code} value={c.code}>
-                                  {countryCodeToFlag(c.code)}{' '}
-                                  {getLocalizedCountryName(c.code, c.name, lang, langMeta.bcp47)}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              value={mpRoomSpeed}
-                              onChange={(e) => setMpRoomSpeed(e.target.value as RoomGameSpeed)}
-                              aria-label={isAr ? 'سرعة اللعب' : 'Game Speed'}
-                              className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
-                            >
-                              <option value="normal">{isAr ? 'سرعة عادية (1x)' : 'Speed: Normal (1x)'}</option>
-                              <option value="fast">{isAr ? 'سرعة سريعة (1.35x)' : 'Speed: Fast (1.35x)'}</option>
-                              <option value="turbo">{isAr ? 'سرعة توربو (1.75x)' : 'Speed: Turbo (1.75x)'}</option>
-                            </select>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sound.unlock();
-                                sound.playBoing();
-                                mpClient.createRoom({
-                                  playerName: save.playerName === 'Commander' && isAr ? 'قائد ميداني' : (save.playerName || (isAr ? 'قائد ميداني' : 'Commander')),
-                                  avatarId: save.avatarId,
-                                  frameId: save.frameId,
-                                  maxPlayers: mpPlayersCount,
-                                  mapAreaKm2: mpMapAreaKm2,
-                                  gameMode: mpRoomMode,
-                                  gameSpeed: mpRoomSpeed,
-                                  mapId: mpRoomMapId,
-                                });
-                              }}
-                              className="px-3.5 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-white font-display font-bold text-xs cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                              {isAr ? 'إنشاء غرفة' : 'Create Room'}
-                            </button>
-                            <input
-                              type="text"
-                              maxLength={10}
-                              value={joinRoomCodeInput}
-                              onChange={(e) => setJoinRoomCodeInput(e.target.value.toUpperCase())}
-                              placeholder={isAr ? 'رمز الغرفة أو LAN' : 'Room / LAN Code'}
-                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-display font-bold uppercase text-slate-900"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sound.unlock();
-                                if (!joinRoomCodeInput.trim()) return;
-                                mpClient.joinRoom({
-                                  roomCode: joinRoomCodeInput.trim().toUpperCase(),
-                                  playerName: save.playerName === 'Commander' && isAr ? 'قائد ميداني' : (save.playerName || (isAr ? 'قائد ميداني' : 'Commander')),
-                                  avatarId: save.avatarId,
-                                  frameId: save.frameId,
-                                  wifiSsid: lanJoinSsidInput.trim() || lanWifiSsid.trim() || undefined,
-                                });
-                              }}
-                              className="px-3 py-2 rounded-xl bg-[#1B4F72] hover:bg-[#153E5B] text-white font-display font-bold text-xs cursor-pointer shrink-0 whitespace-nowrap"
-                            >
-                              {isAr ? 'انضمام' : 'Join'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Global Matchmaking: Strictly Spoken Language + Gender (Zero Country Filter) */}
-                        <div className="p-3 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-display font-bold text-xs text-slate-900">
-                              {isAr ? 'البحث العالمي (اللغة + الجنس فقط)' : 'Global Matchmaking (Language + Gender Only)'}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-bold tabular-nums whitespace-nowrap">
-                                {isAr ? `متصل: ${onlineCount}` : `Online: ${onlineCount}`}
-                              </span>
-                              {matchSearching && (
-                                <span className="px-2 py-0.5 rounded-lg bg-sky-600 text-white text-[10px] font-bold tabular-nums animate-pulse whitespace-nowrap">
-                                  {matchedQueueCount}/6
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <select
-                              value={matchLang}
-                              onChange={(e) => setMatchLang(e.target.value as LangCode)}
-                              aria-label={isAr ? 'لغة المطابقة' : 'Matchmaking Language'}
-                              className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white border border-sky-200 text-xs font-bold text-slate-800"
-                            >
-                              {LANGUAGES.map((l) => (
-                                <option key={l.code} value={l.code}>
-                                  {l.nativeName}
-                                </option>
-                              ))}
-                            </select>
-
-                            <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-sky-200">
-                              {(['male', 'female'] as const).map((g) => (
-                                <button
-                                  key={g}
-                                  type="button"
-                                  onClick={() => setMatchGender(g)}
-                                  className={`flex-1 py-1 rounded-lg font-display font-bold text-xs cursor-pointer ${
-                                    matchGender === g ? 'bg-[#38A3FF] text-white' : 'text-slate-600'
-                                  }`}
-                                >
-                                  {g === 'male'
-                                    ? isAr ? 'ذكر' : 'Male'
-                                    : isAr ? 'أنثى' : 'Female'}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              sound.unlock();
-                              sound.playBoing();
-                              if (!isOnline) {
-                                showToast(
-                                  isAr
-                                    ? 'يتطلب البحث العالمي الاتصال بالإنترنت أو بيانات الهاتف.'
-                                    : 'Internet or Mobile Data required for global matchmaking.'
-                                );
-                                return;
-                              }
-                              if (matchSearching) {
-                                mpClient.cancelMatchmaking();
-                                setMatchSearching(false);
-                                setMatchedQueueCount(0);
-                              } else {
-                                setMatchSearching(true);
-                                mpClient.joinMatchmaking({
-                                  playerName: save.playerName === 'Commander' && isAr ? 'قائد ميداني' : (save.playerName || (isAr ? 'قائد ميداني' : 'Commander')),
-                                  avatarId: save.avatarId,
-                                  frameId: save.frameId,
-                                  language: matchLang,
-                                  gender: matchGender,
-                                });
-                              }
-                            }}
-                            className={`w-full py-2 rounded-xl font-display font-bold text-xs text-white cursor-pointer transition-colors ${
-                              matchSearching ? 'bg-rose-500 hover:bg-rose-600' : 'bg-[#38A3FF] hover:bg-[#1D8FE8]'
-                            }`}
-                          >
-                            {matchSearching
-                              ? isAr ? `إلغاء البحث (${matchedQueueCount}/6)...` : `Cancel Search (${matchedQueueCount}/6)...`
-                              : isAr ? 'بحث عن مباراة عالمية' : 'Find Global Match'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* True Local Network (Same Wi-Fi / LAN) Host & Friends Discovery */}
-                      <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <Wifi className="w-4 h-4 text-emerald-600 shrink-0" />
-                            <span className="font-display font-bold text-xs text-slate-900">
-                              {isAr
-                                ? 'اللعب مع الأصدقاء على نفس شبكة الواي فاي (LAN)'
-                                : 'Local Wi-Fi / LAN Friends Room (Same Network)'}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              sound.unlock();
-                              mpClient.listLanRooms();
-                              showToast(isAr ? 'جاري البحث عن غرف الواي فاي...' : 'Scanning same-Wi-Fi rooms...');
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 font-display font-bold text-[11px] cursor-pointer flex items-center gap-1"
-                          >
-                            <Radio className="w-3 h-3" />
-                            <span>{isAr ? 'تحديث الشبكة' : 'Scan Wi-Fi'}</span>
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <input
-                            type="text"
-                            maxLength={28}
-                            value={lanWifiSsid}
-                            onChange={(e) => setLanWifiSsid(e.target.value)}
-                            placeholder={
-                              isAr
-                                ? 'اسم شبكة الواي فاي (اختياري)'
-                                : 'Wi-Fi SSID (optional, auto-subnet)'
-                            }
-                            className="sm:col-span-2 w-full min-w-0 px-2.5 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-bold text-slate-900"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              sound.unlock();
-                              sound.playBoing();
-                              mpClient.createRoom({
-                                playerName: save.playerName === 'Commander' && isAr ? 'قائد ميداني' : (save.playerName || (isAr ? 'قائد ميداني' : 'Commander')),
-                                avatarId: save.avatarId,
-                                frameId: save.frameId,
-                                maxPlayers: mpPlayersCount,
-                                mapAreaKm2: mpMapAreaKm2,
-                                gameMode: mpRoomMode,
-                                gameSpeed: mpRoomSpeed,
-                                mapId: mpRoomMapId,
-                                isLanRoom: true,
-                                wifiSsid: lanWifiSsid.trim(),
-                              });
-                            }}
-                            className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                          >
-                            <Wifi className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'استضافة غرفة واي فاي' : 'Host Wi-Fi Room'}</span>
-                          </button>
-                        </div>
-
-                        {lanRooms.length > 0 ? (
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] font-bold text-emerald-900">
-                              {isAr ? 'غرف الواي فاي القريبة المتاحة:' : 'Nearby Same-Wi-Fi Rooms:'}
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {lanRooms.map((lr) => (
-                                <div
-                                  key={lr.code}
-                                  className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-white border border-emerald-200"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-display font-bold text-[10px] tracking-wider">
-                                        {lr.code}
-                                      </span>
-                                      <span className="font-display font-bold text-xs text-slate-900 truncate">
-                                        {lr.hostName}
-                                      </span>
-                                    </div>
-                                    <div className="text-[10px] font-semibold text-slate-500 truncate mt-0.5 tabular-nums">
-                                      {lr.wifiSsid || (isAr ? 'نفس الشبكة' : 'Same Router')} · {lr.playerCount}/{lr.maxPlayers} · {lr.gameSpeed.toUpperCase()} · {lr.mapId}
-                                    </div>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      sound.unlock();
-                                      sound.playBoing();
-                                      if (lr.wifiSsid && !lanJoinSsidInput.trim() && !lanWifiSsid.trim()) {
-                                        setLanJoinSsidInput(lr.wifiSsid);
-                                      }
-                                      mpClient.joinRoom({
-                                        roomCode: lr.code,
-                                        playerName: save.playerName === 'Commander' && isAr ? 'قائد ميداني' : (save.playerName || (isAr ? 'قائد ميداني' : 'Commander')),
-                                        avatarId: save.avatarId,
-                                        frameId: save.frameId,
-                                        wifiSsid: lr.wifiSsid || lanWifiSsid.trim() || undefined,
-                                      });
-                                    }}
-                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-[11px] cursor-pointer shrink-0"
-                                  >
-                                    {isAr ? 'انضمام' : 'Join'}
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <p className="text-[11px] font-semibold text-emerald-800/80">
-                            {isAr
-                              ? 'أنشئ غرفة واي فاي أعلاه وسيرى أصدقاؤك على نفس الراوتر أو نقطة الاتصال الغرفة فوراً للانضمام.'
-                              : 'Host a Wi-Fi room above and friends connected to the same Wi-Fi/hotspot will see it here for instant 1-tap join.'}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    /* Active Room Lobby */
-                    <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2.5 py-1 rounded-xl bg-slate-900 text-amber-300 font-display font-bold text-xs tracking-widest">
-                            {mpRoom.code}
-                          </span>
-                          {mpRoom.isLanRoom && (
-                            <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-display font-bold text-[10px] flex items-center gap-1">
-                              <Wifi className="w-3 h-3" />
-                              {mpRoom.wifiSsid ? `Wi-Fi: ${mpRoom.wifiSsid}` : 'LAN Wi-Fi'}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(mpRoom.code);
-                              showToast(isAr ? `تم نسخ ${mpRoom.code}` : `Copied ${mpRoom.code}`);
-                            }}
-                            className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                            aria-label={isAr ? 'نسخ رمز الغرفة' : 'Copy Room Code'}
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="text-xs font-bold text-slate-700 tabular-nums">
-                            {mpRoom.players.length}/{mpRoom.maxPlayers} · {(() => {
-                              const modeMapAr: Record<RoomModeId, string> = {
-                                standard: 'حر للجميع',
-                                boss: 'معارك الزعماء العمالقة',
-                                siege: 'وضع الحصار',
-                                blitz: 'بليتز 60ث',
-                                survival: 'موجات البقاء',
-                                team2v2: 'فرق 2 ضد 2',
-                                team3v3: 'فرق 3 ضد 3',
-                                country_wars: 'حرب الدول بالأعلام',
-                                country_wars_2v2: 'حرب الدول 2 ضد 2',
-                                continent_wars: 'حرب القارات',
-                              };
-                              const modeMapEn: Record<RoomModeId, string> = {
-                                standard: 'Free-For-All',
-                                boss: 'Boss Battles',
-                                siege: 'Siege Mode',
-                                blitz: 'Blitz 60s',
-                                survival: 'Survival Waves',
-                                team2v2: '2v2 Teams',
-                                team3v3: '3v3 Teams',
-                                country_wars: 'Country Wars',
-                                country_wars_2v2: 'Country Wars 2v2',
-                                continent_wars: 'Continent Wars',
-                              };
-                              return (isAr ? modeMapAr : modeMapEn)[mpRoom.gameMode] ?? mpRoom.gameMode;
-                            })()}
-                            {mpRoom.gameSpeed ? ` · ${mpRoom.gameSpeed.toUpperCase()}` : ''}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {mpRoom.hostId === myClientId && (
-                            <button
-                              type="button"
-                              onClick={() => mpClient.startRoom()}
-                              className="px-3.5 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-white font-display font-bold text-xs cursor-pointer"
-                            >
-                              {isAr ? 'بدء المعركة' : 'Start Arena'}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => mpClient.leaveRoom()}
-                            className="px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-display font-bold text-xs cursor-pointer"
-                          >
-                            {isAr ? 'مغادرة' : 'Leave'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {mpRoom.hostId === myClientId && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {[2, 3, 4, 5, 6].map((cnt) => (
-                              <button
-                                key={cnt}
-                                type="button"
-                                onClick={() => mpClient.updateRoomConfig({ maxPlayers: cnt, autoScaleArea: true })}
-                                className={`px-2 py-1 rounded-lg font-display font-bold text-[11px] cursor-pointer whitespace-nowrap ${
-                                  mpRoom.maxPlayers === cnt ? 'bg-[#38A3FF] text-white' : 'bg-white text-slate-700 border border-slate-200'
-                                }`}
-                              >
-                                {isAr ? `${cnt} لاعبين` : `${cnt}P`}
-                              </button>
-                            ))}
-                          </div>
-                          <select
-                            value={mpRoom.gameMode}
-                            onChange={(e) => mpClient.updateRoomConfig({ gameMode: e.target.value as RoomModeId })}
-                            aria-label={isAr ? 'وضع الغرفة' : 'Room Mode'}
-                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold"
-                          >
-                            <option value="standard">{isAr ? 'حر للجميع' : 'Free-For-All'}</option>
-                            <option value="country_wars">{isAr ? 'حرب الدول بالأعلام' : 'Country Wars'}</option>
-                            <option value="country_wars_2v2">{isAr ? 'حرب الدول 2 ضد 2' : 'Country Wars 2v2'}</option>
-                            <option value="continent_wars">{isAr ? 'حرب القارات' : 'Continent Wars'}</option>
-                            <option value="team2v2">{isAr ? 'فرق 2 ضد 2' : '2v2 Teams'}</option>
-                            <option value="team3v3">{isAr ? 'فرق 3 ضد 3' : '3v3 Teams'}</option>
-                            <option value="boss">{isAr ? 'معارك الزعماء' : 'Boss Battles'}</option>
-                            <option value="siege">{isAr ? 'وضع الحصار' : 'Siege Mode'}</option>
-                            <option value="blitz">{isAr ? 'بليتز 60ث' : 'Blitz 60s'}</option>
-                            <option value="survival">{isAr ? 'موجات البقاء' : 'Survival Waves'}</option>
-                          </select>
-                          <select
-                            value={mpRoom.mapId || 'arena'}
-                            onChange={(e) => mpClient.updateRoomConfig({ mapId: e.target.value })}
-                            aria-label={isAr ? 'الخريطة' : 'Room Map'}
-                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold"
-                          >
-                            <option value="arena">{isAr ? 'ساحة ديناميكية' : 'Dynamic Arena'}</option>
-                            {WORLD_COUNTRIES.slice(0, 45).map((c) => (
-                              <option key={c.code} value={c.code}>
-                                {countryCodeToFlag(c.code)}{' '}
-                                {getLocalizedCountryName(c.code, c.name, lang, langMeta.bcp47)}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={mpRoom.gameSpeed || 'normal'}
-                            onChange={(e) => mpClient.updateRoomConfig({ gameSpeed: e.target.value as RoomGameSpeed })}
-                            aria-label={isAr ? 'سرعة الغرفة' : 'Room Speed'}
-                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold"
-                          >
-                            <option value="normal">{isAr ? 'سرعة 1x' : '1x Normal'}</option>
-                            <option value="fast">{isAr ? 'سرعة 1.35x' : '1.35x Fast'}</option>
-                            <option value="turbo">{isAr ? 'سرعة 1.75x' : '1.75x Turbo'}</option>
-                          </select>
-                          <select
-                            value={mpRoom.mapAreaKm2}
-                            onChange={(e) => mpClient.updateRoomConfig({ mapAreaKm2: Number(e.target.value), autoScaleArea: false })}
-                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold"
-                          >
-                            {AREA_SCALE_PRESETS.map((p) => (
-                              <option key={p.areaKm2} value={p.areaKm2}>
-                                {isAr ? p.labelAr : p.labelEn}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap gap-2">
-                        {mpRoom.players.map((pl) => (
-                          <div key={pl.id} className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200">
-                            <AvatarEmblem
-                              avatarId={pl.avatarId}
-                              customAvatarDataUrl={null}
-                              frameId={pl.frameId as AvatarFrameId}
-                              sizeClass="w-7 h-7"
-                            />
-                            <div className="text-xs font-display font-bold text-slate-900">
-                              {pl.name} {pl.isHost ? '★' : ''}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
                   )}
                 </div>
               </div>
@@ -10715,8 +8866,8 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* 5 Shop Sub-tabs */}
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {/* 4 Shop Sub-tabs */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
                       {
                         id: 'tactical' as const,
@@ -10737,11 +8888,6 @@ export default function App() {
                         id: 'skins' as const,
                         label: isAr ? 'المظاهر التجميلية' : 'Cosmetic Skins',
                         icon: Palette,
-                      },
-                      {
-                        id: 'ads' as const,
-                        label: isAr ? 'متجر الإعلانات' : 'Ad Rewards Store',
-                        icon: Tv,
                       },
                     ].map((st) => {
                       const active = shopSubTab === st.id;
@@ -11526,8 +9672,8 @@ export default function App() {
                           </h3>
                           <p className="text-[11px] font-semibold text-slate-500">
                             {isAr
-                              ? 'اشترِ وتجهّز كصورة ملف شخصي أو شعار لعشيرتك إذا كنت قائد العشيرة.'
-                              : 'Unlock and equip as your Player Profile Avatar or as your Clan Emblem (Leader).'}
+                              ? 'اشترِ وتجهّز كصورة لملفك الشخصي الأسطوري.'
+                              : 'Unlock and equip as your Player Profile Avatar.'}
                           </p>
                         </div>
                         <span className="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-display font-bold text-xs tabular-nums">
@@ -11540,7 +9686,6 @@ export default function App() {
                         {LEGENDARY_IMAGE_AVATARS.map((av) => {
                           const owned = save.unlockedAvatarIds.includes(av.id);
                           const equipped = save.avatarId === av.id;
-                          const isClanEquipped = activeClanDetails?.avatarId === av.id;
                           return (
                             <div
                               key={av.id}
@@ -11597,27 +9742,6 @@ export default function App() {
                                       ? isAr ? 'مجهز للملف الشخصي' : 'Equipped Profile'
                                       : isAr ? 'تجهيز للملف الشخصي' : 'Equip Profile'}
                                   </button>
-                                  {isClanLeader && activeClanDetails && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        sound.playBoing();
-                                        mpClient.updateClanAvatar(activeClanDetails.id, av.id);
-                                        showToast(
-                                          isAr ? 'تم تحديث شعار العشيرة!' : 'Updated Clan Emblem!'
-                                        );
-                                      }}
-                                      className={`w-full py-1 rounded-xl font-display font-bold text-[11px] cursor-pointer ${
-                                        isClanEquipped
-                                          ? 'bg-emerald-600 text-white'
-                                          : 'bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                                      }`}
-                                    >
-                                      {isClanEquipped
-                                        ? isAr ? 'شعار العشيرة الحالي' : 'Active Clan Emblem'
-                                        : isAr ? 'تعيين كشعار للعشيرة' : 'Set as Clan Emblem'}
-                                    </button>
-                                  )}
                                 </div>
                               ) : (
                                 <button
@@ -11662,664 +9786,6 @@ export default function App() {
                     </div>
                   </div>
                 )}
-
-                {/* SUB-TAB 4: AdMob Rewarded Store */}
-                {shopSubTab === 'ads' && (
-                  <div className="space-y-3 pb-2">
-                    {save.adFreeUntil > adTickNow && (
-                      <div className="rounded-3xl p-4 bg-gradient-to-r from-rose-500 to-purple-600 text-white shadow-md flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <Sparkles className="w-6 h-6 text-amber-300 shrink-0" />
-                          <div>
-                            <div className="font-display font-bold text-sm">
-                              {isAr ? 'وضع اللعب بدون إعلانات نشط!' : 'Ad-Free Pass Active!'}
-                            </div>
-                            <div className="text-xs font-semibold text-white/85">
-                              {isAr ? 'الوقت المتبقي' : 'Remaining'}: {formatAdFreeCountdown(save.adFreeUntil, adTickNow)}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {save.pendingTroopBoostPct > 0 && (
-                      <div className="rounded-2xl px-4 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 font-display font-bold text-xs flex items-center justify-between">
-                        <span>
-                          {isAr
-                            ? `تعزيز جنود بداية المعركة جاهز للمباراة القادمة: +${save.pendingTroopBoostPct}%`
-                            : `Queued Starting Troops Boost for next match: +${save.pendingTroopBoostPct}%`}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {AD_STORE_ITEMS.map((item) => {
-                        const done = Math.min(item.adsRequired, save.adProgress[item.id] ?? 0);
-                        const pct = Math.round((done / item.adsRequired) * 100);
-                        return (
-                          <div
-                            key={item.id}
-                            className="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm flex flex-col justify-between gap-3"
-                          >
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className="px-2.5 py-0.5 rounded-lg text-white font-display font-bold text-[10px]"
-                                  style={{ background: `linear-gradient(90deg, ${item.accentFrom}, ${item.accentTo})` }}
-                                >
-                                  {done}/{item.adsRequired} {isAr ? 'إعلان' : 'Ads'}
-                                </span>
-                                <span className="text-[10px] font-bold text-slate-400 uppercase">{item.category}</span>
-                              </div>
-                              <div className="font-display font-bold text-sm text-slate-900">
-                                {isAr ? item.titleAr : item.titleEn}
-                              </div>
-                              <p className="text-xs font-semibold text-slate-500">
-                                {isAr ? item.subtitleAr : item.subtitleEn}
-                              </p>
-                              <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden mt-1">
-                                <div
-                                  className="h-full transition-all duration-300"
-                                  style={{
-                                    width: `${pct}%`,
-                                    background: `linear-gradient(90deg, ${item.accentFrom}, ${item.accentTo})`,
-                                  }}
-                                />
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sound.unlock();
-                                sound.playBoing();
-                                void requestNativeRewardedAd(
-                                  isAr ? item.titleAr : item.titleEn,
-                                  () => {
-                                    const nextProg = (save.adProgress[item.id] ?? 0) + 1;
-                                    if (nextProg >= item.adsRequired) {
-                                      grantAdStoreItem(item);
-                                    } else {
-                                      setSave((prev) => ({
-                                        ...prev,
-                                        adProgress: {
-                                          ...prev.adProgress,
-                                          [item.id]: nextProg,
-                                        },
-                                      }));
-                                      showToast(
-                                        isAr
-                                          ? `تم التقدم: ${nextProg}/${item.adsRequired} إعلانات`
-                                          : `Progress: ${nextProg}/${item.adsRequired} ads`
-                                      );
-                                    }
-                                  }
-                                );
-                              }}
-                              className="w-full py-2.5 px-4 rounded-xl text-white font-display font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-                              style={{ background: `linear-gradient(90deg, ${item.accentFrom}, ${item.accentTo})` }}
-                            >
-                              <Play className="w-3.5 h-3.5 fill-current" />
-                              <span>
-                                {done + 1 >= item.adsRequired
-                                  ? isAr ? 'شاهد إعلاناً واستلم المكافأة' : 'Watch Ad & Claim'
-                                  : isAr ? `شاهد إعلاناً (${done}/${item.adsRequired})` : `Watch Ad (${done}/${item.adsRequired})`}
-                              </span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* CLANS & BI-WEEKLY COMPETITION TAB (REAL CLANS ONLY, MAX 30 MEMBERS, CODE/NAME SEARCH, EQUAL PRIZE SPLIT) */}
-            {activeLobbyTab === 'clans' && (
-              <div className="w-full max-w-4xl flex-1 overflow-y-auto space-y-3 pb-4 pr-0.5">
-                {/* Bi-Weekly Clan Competition + Treasury Donation Banner */}
-                <div className="rounded-3xl p-4 bg-gradient-to-r from-[#1B4F72] via-[#2D8CE0] to-[#0F766E] text-white shadow-md flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[11px] font-display font-bold uppercase tracking-wider text-amber-300">
-                        {isAr ? 'بطولة العشائر نصف الشهرية (أفضل 200 عشيرة)' : 'Bi-Weekly Clan Competition (Top 200 Pools)'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-lg bg-white/20 text-white font-display font-bold text-[10px] tabular-nums">
-                        {isAr ? 'المتبقي:' : 'Ends in:'} {formatCycleCountdown(biWeeklyEndsAt, isAr, adTickNow)}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-display font-bold text-[10px]">
-                        {isAr
-                          ? `مستوى العشيرة ${activeClanDetails?.clanLevel ?? 1}`
-                          : `Clan Lv.${activeClanDetails?.clanLevel ?? 1}`}
-                      </span>
-                    </div>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold mt-0.5">
-                      {t.factionClans} · {localizeWeeklyContinent(weeklyContinent)}
-                    </h2>
-                    <p className="text-xs font-semibold text-sky-100 mt-0.5">
-                      {isAr
-                        ? 'جوائز العملات من المركز #1 (900,000) إلى #200 (100,000) تُوزع بالتساوي على الأعضاء (حد أقصى 30 عضواً).'
-                        : 'Top 200 coin pools (900,000 down to 100,000 Coins) split equally among all clan members (max 30).'}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {activeClanDetails ? (
-                      <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-white/15 border border-white/25 text-xs font-display font-bold tabular-nums">
-                        <AvatarEmblem avatarId={activeClanDetails.avatarId} frameId="crystal" sizeClass="w-8 h-8" />
-                        <div className="leading-tight">
-                          <div>[{activeClanDetails.tag}] {activeClanDetails.name}</div>
-                          <div className="text-[10px] text-sky-100">
-                            {activeClanDetails.code} · {activeClanDetails.memberCount}/{activeClanDetails.maxMembers} · {activeClanDetails.treasuryCoins.toLocaleString()} {isAr ? 'عملة' : 'Coins'}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => mpClient.leaveClan(activeClanDetails.id)}
-                          className="ml-1 px-2 py-1 rounded-xl bg-rose-500/85 hover:bg-rose-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                          title={isAr ? 'مغادرة العشيرة' : 'Leave Clan'}
-                        >
-                          <LogOut className="w-3 h-3" />
-                          <span>{isAr ? 'مغادرة' : 'Leave'}</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="px-3.5 py-2 rounded-2xl bg-white/15 border border-white/25 text-xs font-display font-bold">
-                        {isAr ? 'لست منضماً لعشيرة بعد' : 'Not in a clan yet'}
-                      </div>
-                    )}
-                    {[50, 200, 500].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => {
-                          sound.unlock();
-                          const cid = activeClanDetails?.id || save.activeClanId;
-                          if (!cid) {
-                            showToast(isAr ? 'انضم إلى عشيرة أو أسّس عشيرة أولاً' : 'Join or create a clan first');
-                            return;
-                          }
-                          if (save.coins < amt) {
-                            sound.playExplosionBoom(false);
-                            showToast(isAr ? `تحتاج ${amt} عملة` : `-${amt} Coins`);
-                            return;
-                          }
-                          sound.playCoinChing(1);
-                          setSave((p) => ({ ...p, coins: p.coins - amt }));
-                          const donorName =
-                            save.playerName === 'Commander' && isAr
-                              ? 'قائد ميداني'
-                              : save.playerName || (isAr ? 'قائد ميداني' : 'Commander');
-                          mpClient.donateClanTreasury(cid, amt, donorName);
-                          showToast(isAr ? `تبرعت بـ ${amt} عملة لخزينة العشيرة!` : `Donated ${amt} Coins to Clan Treasury!`);
-                        }}
-                        className="px-3 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-display font-bold text-xs cursor-pointer shadow-[0_3px_0_#B45309] active:translate-y-0.5 flex items-center gap-1 tabular-nums whitespace-nowrap"
-                      >
-                        <Coins className="w-3.5 h-3.5" />
-                        <span>{isAr ? `تبرع ${amt}` : `Donate ${amt}`}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Shared Clan Treasury Perk Chests */}
-                <div className="bg-white rounded-3xl p-4 border border-slate-200 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-display font-bold text-sm text-slate-900 flex items-center gap-1.5">
-                      <Gift className="w-4 h-4 text-amber-500" />
-                      <span>{isAr ? 'صناديق ومزايا خزينة العشيرة المشتركة' : 'Shared Clan Treasury Perk Chests'}</span>
-                    </h3>
-                    <span className="text-xs font-bold text-amber-700 tabular-nums">
-                      {isAr
-                        ? `رصيد الخزينة: ${(activeClanDetails?.treasuryCoins ?? 0).toLocaleString()} عملة`
-                        : `Treasury: ${(activeClanDetails?.treasuryCoins ?? 0).toLocaleString()} Coins`}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                    {CLAN_PERK_CHESTS.map((chest) => {
-                      const treasury = activeClanDetails?.treasuryCoins ?? 0;
-                      const unlocked = treasury >= chest.reqTreasury;
-                      const claimed = save.claimedClanPerkIds.includes(chest.id);
-                      const pct = Math.min(100, Math.round((treasury / Math.max(1, chest.reqTreasury)) * 100));
-                      return (
-                        <div
-                          key={chest.id}
-                          className={`p-3 rounded-2xl border-2 flex flex-col justify-between gap-2 ${
-                            claimed
-                              ? 'bg-slate-50 border-slate-200 opacity-80'
-                              : unlocked
-                              ? 'bg-emerald-50/70 border-emerald-400'
-                              : 'bg-slate-50 border-slate-200'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-1 text-[10px] font-display font-bold">
-                              <span className="text-sky-700">
-                                {isAr ? `المستوى ${chest.reqLevel}` : `Lv.${chest.reqLevel}`}
-                              </span>
-                              <span className="text-slate-600 tabular-nums">
-                                {Math.min(treasury, chest.reqTreasury).toLocaleString()}/{chest.reqTreasury.toLocaleString()}
-                              </span>
-                            </div>
-                            <div className="font-display font-bold text-xs text-slate-900 mt-0.5">
-                              {isAr ? chest.titleAr : chest.titleEn}
-                            </div>
-                            <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
-                              {isAr ? chest.perkDescAr : chest.perkDescEn}
-                            </p>
-                            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden mt-1.5">
-                              <div
-                                style={{ width: `${pct}%` }}
-                                className={`h-full ${claimed ? 'bg-slate-400' : unlocked ? 'bg-[#22C55E]' : 'bg-[#38A3FF]'}`}
-                              />
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={!unlocked || claimed}
-                            onClick={() => {
-                              sound.unlock();
-                              if (!unlocked || claimed) return;
-                              sound.playCoinChing(2);
-                              setSave((p) => ({
-                                ...p,
-                                coins: p.coins + chest.rewardCoins,
-                                gems: p.gems + chest.rewardGems,
-                                tickets: p.tickets + chest.rewardTickets,
-                                profileXp: p.profileXp + 150,
-                                claimedClanPerkIds: [...p.claimedClanPerkIds, chest.id],
-                              }));
-                              showToast(
-                                isAr
-                                  ? `تم استلام +${chest.rewardCoins} عملة · +${chest.rewardGems} جوهرة!`
-                                  : `Claimed +${chest.rewardCoins} Coins · +${chest.rewardGems} Gems!`
-                              );
-                            }}
-                            className={`w-full py-1.5 rounded-xl font-display font-bold text-[11px] ${
-                              claimed
-                                ? 'bg-slate-200 text-slate-500 cursor-default'
-                                : unlocked
-                                ? 'bg-[#22C55E] hover:bg-[#16A34A] text-white cursor-pointer shadow-[0_2px_0_#15803D]'
-                                : 'bg-white border border-slate-200 text-slate-400 cursor-not-allowed'
-                            }`}
-                          >
-                            {claimed
-                              ? isAr ? 'تم الاستلام' : 'Claimed'
-                              : unlocked
-                              ? isAr ? `استلام (+${chest.rewardCoins})` : `Claim (+${chest.rewardCoins})`
-                              : isAr ? 'مقفل' : 'Locked'}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {/* Real Clan Directory Search + Create Clan */}
-                  <div className="bg-white rounded-3xl p-4 border border-slate-200 flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-display font-bold text-sm text-slate-900">
-                        {isAr ? 'العشائر الحقيقية وبطولة الـ 14 يوماً' : 'Real Clans & Bi-Weekly Rankings'}
-                      </h3>
-                      <span className="text-[11px] font-bold text-sky-700 tabular-nums">
-                        {clanList.length} {isAr ? 'عشيرة حقيقية' : 'Real Clans'}
-                      </span>
-                    </div>
-
-                    {/* Search by Clan Name or Clan Code */}
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={clanSearchQuery}
-                        onChange={(e) => {
-                          const q = e.target.value;
-                          setClanSearchQuery(q);
-                          mpClient.searchClans(q);
-                        }}
-                        placeholder={isAr ? 'ابحث باسم العشيرة أو الرمز (CLN-...)...' : 'Search by Clan Name or Code (CLN-...)...'}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#38A3FF]"
-                      />
-                    </div>
-
-                    <div className="max-h-[290px] overflow-y-auto space-y-2 pr-0.5">
-                      {filteredClans.length === 0 ? (
-                        <div className="p-6 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-center space-y-1">
-                          <Shield className="w-8 h-8 text-slate-400 mx-auto" />
-                          <div className="font-display font-bold text-xs text-slate-700">
-                            {clanSearchQuery.trim()
-                              ? isAr ? 'لا توجد عشيرة مطابقة لهذا الاسم أو الرمز' : 'No real clan matches your search'
-                              : isAr ? 'لا توجد عشائر حقيقية بعد — كن أول من يؤسس عشيرة!' : 'No real clans yet — create the very first clan below!'}
-                          </div>
-                        </div>
-                      ) : (
-                        filteredClans.map((c, idx) => {
-                          const rank = c.rank ?? idx + 1;
-                          const active = save.activeClanId === c.id;
-                          const isFull = c.memberCount >= (c.maxMembers || 30);
-                          const pool = c.projectedPool ?? getClanCompetitionCoinPool(rank);
-                          const perMember = Math.floor(pool / Math.max(1, c.memberCount));
-                          return (
-                            <div
-                              key={c.id}
-                              className={`flex items-center justify-between gap-2 p-3 rounded-2xl border-2 ${
-                                active ? 'bg-sky-50 border-[#38A3FF]' : 'bg-slate-50 border-slate-200'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <AvatarEmblem avatarId={c.avatarId} frameId="wood" sizeClass="w-10 h-10" />
-                                <div className="min-w-0">
-                                  <div className="font-display font-bold text-sm text-slate-900 truncate">
-                                    #{rank} [{c.tag}] {c.name}
-                                  </div>
-                                  <div className="text-[11px] font-semibold text-slate-500 truncate">
-                                    {c.code} · {c.motto}
-                                  </div>
-                                  <div className="text-[10px] font-bold text-amber-700 mt-0.5 tabular-nums">
-                                    {isAr
-                                      ? `${c.weeklyPoints.toLocaleString()} ن · ${c.memberCount}/${c.maxMembers || 30} عضو · حصة العضو ~${perMember.toLocaleString()} عملة`
-                                      : `${c.weeklyPoints.toLocaleString()} pts · ${c.memberCount}/${c.maxMembers || 30} · ~${perMember.toLocaleString()} Coins/member`}
-                                  </div>
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={!active && isFull}
-                                onClick={() => {
-                                  sound.unlock();
-                                  sound.playBoing();
-                                  if (active) {
-                                    mpClient.leaveClan(c.id);
-                                    return;
-                                  }
-                                  const joinName =
-                                    save.playerName === 'Commander' && isAr
-                                      ? 'قائد ميداني'
-                                      : save.playerName || (isAr ? 'قائد ميداني' : 'Commander');
-                                  mpClient.joinClan(c.id, joinName);
-                                }}
-                                className={`px-3 py-1.5 rounded-xl font-display font-bold text-xs shrink-0 whitespace-nowrap ${
-                                  active
-                                    ? 'bg-[#38A3FF] text-white cursor-pointer'
-                                    : isFull
-                                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                                    : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 cursor-pointer'
-                                }`}
-                              >
-                                {active
-                                  ? isAr ? 'نشطة (غادر)' : 'Active (Leave)'
-                                  : isFull
-                                  ? isAr ? 'مكتملة 30/30' : 'Full 30/30'
-                                  : isAr ? 'انضمام' : 'Join'}
-                              </button>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {/* Create Real Clan Form + 3D Faceless Crest Picker */}
-                    <div className="pt-2.5 border-t border-slate-200 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-display font-bold text-slate-700">
-                          {isAr ? 'تأسيس عشيرة حقيقية جديدة (بحد أقصى 30 عضواً)' : 'Create New Real Clan (Max 30 Members)'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                        {LEGENDARY_IMAGE_AVATARS.filter((av) => save.unlockedAvatarIds.includes(av.id)).map((av) => (
-                          <button
-                            key={av.id}
-                            type="button"
-                            onClick={() => setNewClanAvatarId(av.id)}
-                            className={`p-1 rounded-xl border-2 shrink-0 cursor-pointer ${
-                              newClanAvatarId === av.id ? 'border-amber-500 bg-amber-50' : 'border-slate-200 bg-white'
-                            }`}
-                            title={isAr ? av.nameAr : av.nameEn}
-                          >
-                            <AvatarEmblem avatarId={av.id} frameId="diamond" sizeClass="w-8 h-8" />
-                          </button>
-                        ))}
-                        {AVATAR_CATALOG_100.slice(0, 12).map((crest) => (
-                          <button
-                            key={crest.id}
-                            type="button"
-                            onClick={() => setNewClanAvatarId(crest.id)}
-                            className={`p-1 rounded-xl border-2 shrink-0 cursor-pointer ${
-                              newClanAvatarId === crest.id ? 'border-[#38A3FF] bg-sky-50' : 'border-slate-200 bg-white'
-                            }`}
-                            title={isAr ? crest.labelAr : crest.labelEn}
-                          >
-                            <AvatarEmblem avatarId={crest.id} frameId="wood" sizeClass="w-8 h-8" />
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={newClanName}
-                          onChange={(e) => setNewClanName(e.target.value)}
-                          placeholder={isAr ? 'اسم العشيرة' : 'Clan Name'}
-                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold"
-                        />
-                        <input
-                          type="text"
-                          maxLength={4}
-                          value={newClanTag}
-                          onChange={(e) => setNewClanTag(e.target.value.toUpperCase())}
-                          placeholder={isAr ? 'الرمز' : 'TAG'}
-                          className="w-16 px-2 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-display font-bold uppercase"
-                        />
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={newClanMotto}
-                          onChange={(e) => setNewClanMotto(e.target.value)}
-                          placeholder={isAr ? 'الشعار...' : 'Motto...'}
-                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!newClanName.trim()) return;
-                            sound.playBoing();
-                            const creatorName =
-                              save.playerName === 'Commander' && isAr
-                                ? 'قائد ميداني'
-                                : save.playerName || (isAr ? 'قائد ميداني' : 'Commander');
-                            mpClient.createClan(
-                              newClanName.trim(),
-                              newClanTag.trim() || 'CLN',
-                              newClanMotto.trim(),
-                              creatorName,
-                              newClanAvatarId
-                            );
-                            setNewClanName('');
-                            setNewClanTag('');
-                            setNewClanMotto('');
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-white font-display font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{isAr ? 'إنشاء' : 'Create'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Column: Clan Members & Contributions + Live Clan Chat */}
-                  <div className="flex flex-col gap-3">
-                    {/* Clan Members & Contributions List */}
-                    <div className="bg-white rounded-3xl p-4 border border-slate-200 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-display font-bold text-sm text-slate-900 flex items-center gap-1.5">
-                          <Users className="w-4 h-4 text-[#38A3FF]" />
-                          <span>{isAr ? 'أعضاء العشيرة والمساهمات' : 'Clan Members & Contributions'}</span>
-                        </h3>
-                        <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                          {(activeClanDetails?.members ?? []).length} {isAr ? 'عضو' : 'Members'}
-                        </span>
-                      </div>
-                      <div className="max-h-[160px] overflow-y-auto space-y-1.5 pr-0.5">
-                        {(activeClanDetails?.members ?? []).length === 0 ? (
-                          <div className="text-xs font-semibold text-slate-400 text-center py-3">
-                            {isAr ? 'انضم إلى عشيرة لعرض الأعضاء' : 'Join a clan to view members'}
-                          </div>
-                        ) : (
-                          activeClanDetails?.members.map((mem, idx) => (
-                            <div
-                              key={`${mem.playerCode || mem.name}-${idx}`}
-                              className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-display font-bold text-slate-900 truncate">{mem.name}</span>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
-                                    mem.role === 'leader'
-                                      ? 'bg-amber-100 text-amber-800'
-                                      : 'bg-sky-100 text-sky-800'
-                                  }`}
-                                >
-                                  {mem.role === 'leader'
-                                    ? isAr ? 'قائد' : 'Leader'
-                                    : isAr ? 'عضو' : 'Member'}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className="font-display font-bold text-amber-700 tabular-nums flex items-center gap-1">
-                                  <Coins className="w-3 h-3 text-amber-500" />
-                                  {mem.donatedCoins.toLocaleString()}
-                                </span>
-                                {isClanLeader && mem.role !== 'leader' && activeClanDetails && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      sound.playBoing();
-                                      mpClient.kickClanMember(
-                                        activeClanDetails.id,
-                                        mem.playerCode || '',
-                                        mem.name
-                                      );
-                                      showToast(
-                                        isAr ? `تم طرد ${mem.name}` : `Kicked ${mem.name}`
-                                      );
-                                    }}
-                                    className="px-2 py-0.5 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-display font-bold text-[10px] cursor-pointer"
-                                  >
-                                    {isAr ? 'طرد' : 'Kick'}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                      {isClanLeader && activeClanDetails && (
-                        <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                          <div className="text-[11px] font-display font-bold text-slate-700">
-                            {isAr ? 'تحديث شعار العشيرة (للقائد فقط)' : 'Leader: Update Clan Emblem'}
-                          </div>
-                          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                            {LEGENDARY_IMAGE_AVATARS.filter((av) => save.unlockedAvatarIds.includes(av.id)).map((av) => (
-                              <button
-                                key={av.id}
-                                type="button"
-                                onClick={() => {
-                                  sound.playBoing();
-                                  mpClient.updateClanAvatar(activeClanDetails.id, av.id);
-                                }}
-                                className={`p-0.5 rounded-xl border-2 shrink-0 cursor-pointer ${
-                                  activeClanDetails.avatarId === av.id
-                                    ? 'border-amber-500 bg-amber-50'
-                                    : 'border-slate-200 bg-white'
-                                }`}
-                                title={isAr ? av.nameAr : av.nameEn}
-                              >
-                                <AvatarEmblem avatarId={av.id} frameId="diamond" sizeClass="w-8 h-8" />
-                              </button>
-                            ))}
-                            {AVATAR_CATALOG_100.slice(0, 10).map((crest) => (
-                              <button
-                                key={crest.id}
-                                type="button"
-                                onClick={() => {
-                                  sound.playBoing();
-                                  mpClient.updateClanAvatar(activeClanDetails.id, crest.id);
-                                }}
-                                className={`p-0.5 rounded-xl border-2 shrink-0 cursor-pointer ${
-                                  activeClanDetails.avatarId === crest.id
-                                    ? 'border-[#38A3FF] bg-sky-50'
-                                    : 'border-slate-200 bg-white'
-                                }`}
-                                title={isAr ? crest.labelAr : crest.labelEn}
-                              >
-                                <AvatarEmblem avatarId={crest.id} frameId="wood" sizeClass="w-8 h-8" />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Live Clan Chat Panel */}
-                    <div className="bg-white rounded-3xl p-4 border border-slate-200 flex flex-col gap-2.5 flex-1 min-h-[220px]">
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-display font-bold text-sm text-slate-900">
-                          {isAr ? 'دردشة العشيرة المباشرة' : 'Live Clan Chat'}
-                        </h3>
-                        <span className="text-[11px] font-bold text-sky-700">
-                          {activeClanDetails ? activeClanDetails.name : save.selectedClan}
-                        </span>
-                      </div>
-
-                      <div className="h-[175px] overflow-y-auto bg-slate-50 rounded-2xl p-3 space-y-2 border border-slate-200">
-                        {(activeClanDetails?.messages ?? []).length === 0 ? (
-                          <div className="text-xs font-semibold text-slate-400 text-center py-6">
-                            {isAr ? 'لا توجد رسائل بعد. ابدأ المحادثة!' : 'No messages yet. Say hello to your clan!'}
-                          </div>
-                        ) : (
-                          activeClanDetails?.messages.map((m) => (
-                            <div key={m.id} className="bg-white rounded-xl px-3 py-2 border border-slate-200/80 shadow-2xs">
-                              <div className="font-display font-bold text-[11px] text-[#1B4F72]">{m.sender}</div>
-                              <div className="text-xs font-semibold text-slate-800 break-words">{m.text}</div>
-                            </div>
-                          ))
-                        )}
-                      </div>
-
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const cid = activeClanDetails?.id || save.activeClanId;
-                          if (!cid || !clanChatInput.trim()) return;
-                          const senderName =
-                            save.playerName === 'Commander' && isAr
-                              ? 'قائد ميداني'
-                              : save.playerName || (isAr ? 'قائد ميداني' : 'Commander');
-                          mpClient.sendClanChat(cid, clanChatInput.trim(), senderName);
-                          setClanChatInput('');
-                        }}
-                        className="flex items-center gap-2"
-                      >
-                        <input
-                          type="text"
-                          maxLength={240}
-                          value={clanChatInput}
-                          onChange={(e) => setClanChatInput(e.target.value)}
-                          placeholder={isAr ? 'اكتب رسالة للعشيرة...' : 'Write to clan chat...'}
-                          className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold"
-                        />
-                        <button
-                          type="submit"
-                          className="px-3.5 py-2 rounded-xl bg-[#38A3FF] hover:bg-[#1D8FE8] text-white font-display font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                        </button>
-                      </form>
-                    </div>
-                  </div>
-                </div>
               </div>
             )}
 
@@ -12721,108 +10187,14 @@ export default function App() {
               </div>
             )}
 
-            {/* SOCIAL HUB TAB (LIVE ONLINE PLAYERS, FRIENDS, DMS & ROOM INVITES) */}
-            {activeLobbyTab === 'social' && (
-              <div className="w-full max-w-4xl flex-1 overflow-y-auto pb-4 pr-0.5">
-                <SocialHub
-                  myPlayerCode={save.playerCode}
-                  myName={
-                    save.playerName === 'Commander' && isAr
-                      ? 'قائد ميداني'
-                      : save.playerName || (isAr ? 'قائد ميداني' : 'Commander')
-                  }
-                  myCountryCode={save.countryCode || 'EG'}
-                  myLang={lang}
-                  isAr={isAr}
-                  onlineCount={onlineCount}
-                  onlinePlayers={onlinePlayers}
-                  friends={save.friends}
-                  incomingRequests={save.incomingFriendRequests}
-                  outgoingRequestCodes={save.outgoingFriendRequests}
-                  dmThreads={save.dmThreads}
-                  onChangeMyCountry={(code) => setSave((p) => ({ ...p, countryCode: code }))}
-                  onSendFriendRequest={(targetCode) => {
-                    mpClient.sendFriendRequest(targetCode);
-                    setSave((p) => ({
-                      ...p,
-                      outgoingFriendRequests: p.outgoingFriendRequests.includes(targetCode)
-                        ? p.outgoingFriendRequests
-                        : [...p.outgoingFriendRequests, targetCode],
-                    }));
-                  }}
-                  onRespondRequest={(fromCode, accept) => {
-                    mpClient.respondFriendRequest(fromCode, accept);
-                    if (!accept) {
-                      setSave((p) => ({
-                        ...p,
-                        incomingFriendRequests: p.incomingFriendRequests.filter((r) => r.playerCode !== fromCode),
-                      }));
-                    }
-                  }}
-                  onSendDm={(targetCode, text) => mpClient.sendDirectMessage(targetCode, text)}
-                  onInviteToRoom={(targetCode, mode) => mpClient.sendRoomInvite(targetCode, mode)}
-                  onCopyPlayerCode={() => {
-                    navigator.clipboard?.writeText(save.playerCode);
-                    showToast(isAr ? `تم نسخ الرمز ${save.playerCode}` : `Copied ID ${save.playerCode}`);
-                  }}
-                />
-              </div>
-            )}
           </div>
 
-          {/* Floating Incoming Room Invite Toast Banner */}
-          {roomInviteBanner && (
-            <div className="fixed top-20 inset-x-0 z-30 flex justify-center px-4 pointer-events-none">
-              <div className="pointer-events-auto max-w-md w-full bg-slate-900 text-white rounded-2xl p-3.5 border-2 border-sky-400 shadow-2xl flex items-center justify-between gap-3 animate-modal-pop">
-                <div className="min-w-0">
-                  <div className="font-display font-bold text-xs text-amber-300">
-                    {isAr ? 'دعوة معركة مباشرة!' : 'Live Room Invite!'}
-                  </div>
-                  <div className="text-xs font-semibold truncate">
-                    {roomInviteBanner.fromName} ({roomInviteBanner.roomCode})
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.unlock();
-                      sound.playBoing();
-                      mpClient.joinRoom({
-                        roomCode: roomInviteBanner.roomCode,
-                        playerName:
-                          save.playerName === 'Commander' && isAr
-                            ? 'قائد ميداني'
-                            : save.playerName || (isAr ? 'قائد ميداني' : 'Commander'),
-                        avatarId: save.avatarId,
-                        frameId: save.frameId,
-                      });
-                      setRoomInviteBanner(null);
-                      setActiveLobbyTab('battle');
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-display font-bold text-xs cursor-pointer"
-                  >
-                    {isAr ? 'قبول ودخول' : 'Accept & Join'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRoomInviteBanner(null)}
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-display font-bold text-xs cursor-pointer"
-                  >
-                    {isAr ? 'رفض' : 'Decline'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Fixed Mobile-Safe Bottom Dock lifted cleanly above native AdMob banner safe area */}
+          {/* Fixed Mobile-Safe Bottom Dock */}
           <div
             style={{
-              bottom: bannerHeightDp > 0 ? `${bannerHeightDp}px` : '0px',
-              paddingBottom: bannerHeightDp > 0 ? '0px' : 'env(safe-area-inset-bottom)',
+              paddingBottom: 'env(safe-area-inset-bottom)',
             }}
-            className="fixed left-0 right-0 z-50 flex flex-col bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)]"
+            className="fixed bottom-0 left-0 right-0 z-50 flex flex-col bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.08)]"
           >
             <nav
               aria-label={isAr ? 'التنقل الرئيسي' : 'Main Navigation'}
@@ -12830,8 +10202,6 @@ export default function App() {
             >
               {[
                 { id: 'shop' as const, label: t.shop, icon: ShoppingBag },
-                { id: 'clans' as const, label: t.clans, icon: Shield },
-                { id: 'social' as const, label: isAr ? 'الأصدقاء' : 'Social', icon: Users },
                 { id: 'battle' as const, label: t.battle, icon: Swords },
                 { id: 'codex' as const, label: wt.codex, icon: BookOpen },
                 { id: 'missions' as const, label: isAr ? 'المهام' : 'Missions', icon: Target },
@@ -12861,12 +10231,6 @@ export default function App() {
                     <span className="font-display text-[10px] sm:text-xs font-bold mt-0.5 whitespace-nowrap leading-tight">
                       {tab.label}
                     </span>
-
-                    {tab.id === 'social' && (
-                      <span className="absolute top-0.5 right-0.5 sm:right-1 px-1 py-0.2 rounded-full bg-emerald-500 text-white text-[9px] font-display font-bold tabular-nums leading-tight shadow-xs">
-                        {save.incomingFriendRequests.length > 0 ? `+${save.incomingFriendRequests.length}` : onlineCount}
-                      </span>
-                    )}
 
                     {/* Bouncing white cartoon hand pointer tutorial */}
                     {((tab.id === 'battle' && (tutorialStep === 'choose_country' || tutorialStep === 'start_match') && activeLobbyTab !== 'battle') ||
@@ -12965,10 +10329,6 @@ export default function App() {
                     sound.unlock();
                     sound.playBoing();
                     flushMatchStatsToSave();
-                    if (simRef.current?.isMultiplayer) {
-                      mpClient.leaveRoom();
-                      setMpRoom(null);
-                    }
                     cwSeriesRef.current = null;
                     setCwSeries(null);
                     setCwVsIntro(null);
@@ -12999,8 +10359,6 @@ export default function App() {
                             : contWarSession.enemyTotalTerritories;
                         return `${def.emoji} ${isAr ? def.nameAr : def.nameEn} · ${curNum}/${totNum}`;
                       })()
-                    : simRef.current?.isMultiplayer && mpRoom
-                    ? `${isAr ? 'الساحة' : 'Arena'} ${mpRoom.code} (${mpRoom.players.length}/${mpRoom.maxPlayers})`
                     : `${currentCountryFlag} ${currentCountryDisplayName} · ${t.level} ${clampedSelectedLevelIdx + 1}/${totalCountryLevels}`}
                 </span>
                 {simRef.current?.gameMode === 'continent_wars' && contWarSession?.active && (
@@ -13230,61 +10588,6 @@ export default function App() {
               )}
             </div>
           )}
-
-          {/* Turn-Based Voice Chat Control (Strictly Real Human Players Only — Disabled vs Bots) */}
-          <div className="fixed top-[92px] sm:top-[98px] right-3 z-20">
-            {mpRoom && mpRoom.players.length > 1 ? (
-              voiceSpeaker.id === myClientId ? (
-                <button
-                  type="button"
-                  onClick={() => mpClient.releaseVoiceFloor()}
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-xs shadow-lg border-2 border-white cursor-pointer animate-pulse"
-                >
-                  <Mic className="w-4 h-4" />
-                  <span>{isAr ? 'تتحدث الآن · إيقاف' : 'Speaking · Release'}</span>
-                </button>
-              ) : voiceSpeaker.id ? (
-                <button
-                  type="button"
-                  disabled
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-amber-500/95 text-slate-950 font-display font-bold text-xs shadow-lg border-2 border-white cursor-not-allowed"
-                >
-                  <MicOff className="w-4 h-4" />
-                  <span>
-                    {isAr
-                      ? `مشغول · ${voiceSpeaker.name}`
-                      : `Busy / In Use (${voiceSpeaker.name})`}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.unlock();
-                    mpClient.acquireVoiceFloor();
-                  }}
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[#38A3FF] hover:bg-[#1D8FE8] text-white font-display font-bold text-xs shadow-lg border-2 border-white cursor-pointer"
-                >
-                  <Mic className="w-4 h-4" />
-                  <span>{isAr ? 'اضغط للتحدث' : 'Tap to Speak'}</span>
-                </button>
-              )
-            ) : (
-              <button
-                type="button"
-                disabled
-                title={
-                  isAr
-                    ? 'المحادثة الصوتية معطّلة ضد البوتات وتعمل مع اللاعبين الحقيقيين فقط'
-                    : 'Voice chat is disabled in solo or bot matches — join friends/players to talk'
-                }
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-slate-800/80 text-slate-300 font-display font-bold text-[11px] shadow border border-white/20 cursor-not-allowed"
-              >
-                <MicOff className="w-3.5 h-3.5 text-rose-400" />
-                <span>{isAr ? 'الصوت معطّل ضد البوتات' : 'Voice disabled vs Bots'}</span>
-              </button>
-            )}
-          </div>
 
           {/* Active Tactical Weapon Targeting Prompt Banner */}
           {armedWeapon && phase === 'playing' && (
@@ -13696,10 +10999,9 @@ export default function App() {
                   <Coins className="w-8 h-8 text-amber-500 animate-bounce" />
                   <span>
                     +
-                    {((simRef.current?.powerups.doubleCoinsTimer ?? 0) > 0
+                    {(simRef.current?.powerups.doubleCoinsTimer ?? 0) > 0
                       ? (simRef.current?.level.reward ?? currentLevel.reward) * 2
-                      : simRef.current?.level.reward ?? currentLevel.reward) *
-                      (victoryAdClaimed ? 3 : 1)}
+                      : simRef.current?.level.reward ?? currentLevel.reward}
                   </span>
                 </div>
               </div>
@@ -13885,7 +11187,7 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Direct Social Share Engine (#Legendary_States · WhatsApp Only) */}
+                  {/* Offline Local Victory Caption Copy */}
                   <div className="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-center gap-1.5">
                     {(() => {
                       const caption = buildSocialShareText({
@@ -13897,113 +11199,18 @@ export default function App() {
                         isAr,
                       });
                       return (
-                        <>
-                          <a
-                            href={buildPlatformShareUrl('whatsapp', caption)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => {
-                              void copyShareHashtagAndCaption(caption);
-                            }}
-                            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-[11px] transition-colors"
-                          >
-                            WhatsApp
-                          </a>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const ok = await copyShareHashtagAndCaption(caption);
-                              showToast(ok ? '#Legendary_States Copied!' : '#Legendary_States Ready');
-                            }}
-                            className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-display font-bold text-[10px] cursor-pointer"
-                          >
-                            #Legendary_States
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await copyShareHashtagAndCaption(caption);
+                            showToast(ok ? '#Legendary_States Copied!' : '#Legendary_States Ready');
+                          }}
+                          className="px-3 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 font-display font-bold text-[10px] cursor-pointer"
+                        >
+                          {isAr ? 'نسخ ملخص النصر #Legendary_States' : 'Copy Victory Recap #Legendary_States'}
+                        </button>
                       );
                     })()}
-                  </div>
-                </div>
-              )}
-
-              {!victoryAdClaimed && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.unlock();
-                    sound.playBoing();
-                    void requestNativeRewardedAd(
-                      isAr ? '+500 عملة · 3x مضاعفة + 2 برق صاعق' : '+500 Coins · 3x Reward + 2 Thunderbolt',
-                      () => {
-                        setVictoryAdClaimed(true);
-                        setSave((prev) => ({
-                          ...prev,
-                          coins: prev.coins + 500,
-                          weaponCharges: {
-                            ...prev.weaponCharges,
-                            thunderbolt: (prev.weaponCharges.thunderbolt ?? 0) + 2,
-                          },
-                        }));
-                        showToast(
-                          isAr
-                            ? 'تمت إضافة +500 عملة ومضاعفة الجائزة 3x + 2 برق صاعق!'
-                            : '+500 Coins · 3x Reward + 2 Thunderbolt Activated!'
-                        );
-                      }
-                    );
-                  }}
-                  className="mt-3 w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-display font-bold text-xs sm:text-sm shadow-[0_4px_0_#B45309] flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>
-                    {isAr
-                      ? 'شاهد إعلاناً: +500 عملة · مضاعفة 3x + برق صاعق'
-                      : 'Watch Ad: +500 Coins · 3x Coins + Thunderbolt'}
-                  </span>
-                </button>
-              )}
-
-              {mpRoom && mpRoom.players.length > 1 && (
-                <div className="mt-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 text-left">
-                  <div className="text-[11px] font-display font-bold text-slate-600">
-                    {isAr ? 'اللاعبون في المباراة' : 'Match Players'}
-                  </div>
-                  <div className="space-y-1 max-h-24 overflow-y-auto">
-                    {mpRoom.players
-                      .filter((pl) => pl.playerCode && pl.playerCode !== save.playerCode)
-                      .map((pl) => {
-                        const alreadyFriend = save.friends.some((f) => f.playerCode === pl.playerCode);
-                        const sent = save.outgoingFriendRequests.includes(pl.playerCode!);
-                        return (
-                          <div key={pl.id} className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-slate-800 truncate">{pl.name}</span>
-                            {alreadyFriend ? (
-                              <span className="text-[10px] font-bold text-emerald-600">
-                                {isAr ? 'صديق' : 'Friend'}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={sent}
-                                onClick={() => {
-                                  mpClient.sendFriendRequest(pl.playerCode!);
-                                  setSave((p) => ({
-                                    ...p,
-                                    outgoingFriendRequests: p.outgoingFriendRequests.includes(pl.playerCode!)
-                                      ? p.outgoingFriendRequests
-                                      : [...p.outgoingFriendRequests, pl.playerCode!],
-                                  }));
-                                  showToast(isAr ? 'تم إرسال طلب الصداقة' : 'Friend request sent');
-                                }}
-                                className="px-2 py-1 rounded-lg bg-[#38A3FF] disabled:bg-slate-200 disabled:text-slate-500 text-white font-display font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-                              >
-                                <UserPlus className="w-3 h-3" />
-                                <span>{sent ? (isAr ? 'مُرسل' : 'Sent') : isAr ? 'إضافة صديق' : 'Add Friend'}</span>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
                   </div>
                 </div>
               )}
@@ -14021,17 +11228,14 @@ export default function App() {
                     sound.unlock();
                     const baseReward = simRef.current?.level.reward ?? currentLevel.reward;
                     const roundReward =
-                      ((simRef.current?.powerups.doubleCoinsTimer ?? 0) > 0 ? baseReward * 2 : baseReward) *
-                      (victoryAdClaimed ? 3 : 1);
+                      (simRef.current?.powerups.doubleCoinsTimer ?? 0) > 0 ? baseReward * 2 : baseReward;
                     setSave((prev) => ({
                       ...prev,
                       totalWins: prev.totalWins + 1,
                       profileXp: prev.profileXp + 40,
                     }));
                     triggerFlyingCoins(roundReward, () => {
-                      recordMatchCompletionAndMaybeShowInterstitial(() => {
-                        startCountryWarsSeriesRound(cwSeries.currentRound + 1, cwSeries.opponentCountry);
-                      });
+                      startCountryWarsSeriesRound(cwSeries.currentRound + 1, cwSeries.opponentCountry);
                     });
                   }}
                   className="mt-4 w-full py-3.5 px-6 rounded-2xl bg-gradient-to-b from-[#2EE06B] to-[#1DB954] hover:from-[#26D060] hover:to-[#18A349] active:translate-y-1 text-white font-display text-lg sm:text-xl font-bold tracking-wide shadow-[0_5px_0_#138038,0_12px_24px_rgba(34,197,94,0.4)] transition-all cursor-pointer animate-cta-bounce"
@@ -14057,8 +11261,7 @@ export default function App() {
                       sound.unlock();
                       const baseReward = simRef.current?.level.reward ?? currentLevel.reward;
                       const territoryReward =
-                        ((simRef.current?.powerups.doubleCoinsTimer ?? 0) > 0 ? baseReward * 2 : baseReward) *
-                        (victoryAdClaimed ? 3 : 1);
+                        (simRef.current?.powerups.doubleCoinsTimer ?? 0) > 0 ? baseReward * 2 : baseReward;
                       setSave((prev) => {
                         const todayKey = new Date().toISOString().slice(0, 10);
                         const sameDay = prev.dailyMissionDate === todayKey;
@@ -14072,9 +11275,7 @@ export default function App() {
                         };
                       });
                       triggerFlyingCoins(territoryReward, () => {
-                        recordMatchCompletionAndMaybeShowInterstitial(() => {
-                          startContinentWarPhase(contWarSession.phase, { resumeSession: contWarSession });
-                        });
+                        startContinentWarPhase(contWarSession.phase, { resumeSession: contWarSession });
                       });
                     }}
                     className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-b from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 active:translate-y-1 text-white font-display text-lg sm:text-xl font-bold tracking-wide shadow-[0_5px_0_#4338CA,0_12px_24px_rgba(99,102,241,0.4)] transition-all cursor-pointer animate-cta-bounce"
@@ -14209,121 +11410,17 @@ export default function App() {
                 </div>
               )}
 
-              {!rewardedReviveUsed && simRef.current && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.unlock();
-                    sound.playBoing();
-                    void requestNativeRewardedAd(
-                      isAr
-                        ? 'عودة للقتال: 3x قوات + صاروخ ثلاثي + برق صاعق'
-                        : 'Revive: 3x Troops + Triple Missile + Thunderbolt',
-                      () => {
-                        const sim = simRef.current;
-                        if (!sim) return;
-                        const playerOwned = sim.states.filter((s) => s.owner === 'player');
-                        if (playerOwned.length > 0) {
-                          for (const ps of playerOwned) {
-                            ps.troops = Math.min(TROOP_SOFT_CAP, Math.max(24, ps.troops * 3));
-                          }
-                        } else {
-                          const target = [...sim.states].sort((a, b) => a.troops - b.troops)[0];
-                          if (target) {
-                            target.owner = 'player';
-                            target.troops = 36;
-                          }
-                        }
-                        sim.pendingEnd = null;
-                        sim.phase = 'playing';
-                        setPhase('playing');
-                        setRewardedReviveUsed(true);
-                        setSave((prev) => ({
-                          ...prev,
-                          weaponCharges: {
-                            ...prev.weaponCharges,
-                            triple_missile: (prev.weaponCharges.triple_missile ?? 0) + 1,
-                            thunderbolt: (prev.weaponCharges.thunderbolt ?? 0) + 1,
-                          },
-                        }));
-                        showToast(
-                          isAr
-                            ? 'تم الإنعاش! 3x قوات + صاروخ + برق!'
-                            : 'Revived! 3x Troops + Missile + Lightning!'
-                        );
-                      }
-                    );
-                  }}
-                  className="mt-4 w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-display font-bold text-xs sm:text-sm shadow-[0_4px_0_#0F766E] flex items-center justify-center gap-2 cursor-pointer animate-cta-bounce"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>
-                    {isAr
-                      ? 'شاهد إعلاناً للعودة: 3x قوات + صواريخ + برق'
-                      : 'Watch Ad to Revive: 3x Troops + Missiles + Lightning'}
-                  </span>
-                </button>
-              )}
-
-              {mpRoom && mpRoom.players.length > 1 && (
-                <div className="mt-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 text-left">
-                  <div className="text-[11px] font-display font-bold text-slate-600">
-                    {isAr ? 'اللاعبون في المباراة' : 'Match Players'}
-                  </div>
-                  <div className="space-y-1 max-h-24 overflow-y-auto">
-                    {mpRoom.players
-                      .filter((pl) => pl.playerCode && pl.playerCode !== save.playerCode)
-                      .map((pl) => {
-                        const alreadyFriend = save.friends.some((f) => f.playerCode === pl.playerCode);
-                        const sent = save.outgoingFriendRequests.includes(pl.playerCode!);
-                        return (
-                          <div key={pl.id} className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-slate-800 truncate">{pl.name}</span>
-                            {alreadyFriend ? (
-                              <span className="text-[10px] font-bold text-emerald-600">
-                                {isAr ? 'صديق' : 'Friend'}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={sent}
-                                onClick={() => {
-                                  mpClient.sendFriendRequest(pl.playerCode!);
-                                  setSave((p) => ({
-                                    ...p,
-                                    outgoingFriendRequests: p.outgoingFriendRequests.includes(pl.playerCode!)
-                                      ? p.outgoingFriendRequests
-                                      : [...p.outgoingFriendRequests, pl.playerCode!],
-                                  }));
-                                  showToast(isAr ? 'تم إرسال طلب الصداقة' : 'Friend request sent');
-                                }}
-                                className="px-2 py-1 rounded-lg bg-[#38A3FF] disabled:bg-slate-200 disabled:text-slate-500 text-white font-display font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-                              >
-                                <UserPlus className="w-3 h-3" />
-                                <span>{sent ? (isAr ? 'مُرسل' : 'Sent') : isAr ? 'إضافة صديق' : 'Add Friend'}</span>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-
-              {!simRef.current?.isMultiplayer &&
-              simRef.current?.gameMode === 'country_wars' &&
+              {simRef.current?.gameMode === 'country_wars' &&
               cwSeries?.active ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    recordMatchCompletionAndMaybeShowInterstitial(() => {
-                      if (cwSeries.seriesStatus === 'playing') {
-                        startCountryWarsSeriesRound(cwSeries.currentRound + 1, cwSeries.opponentCountry);
-                      } else {
-                        startCountryWarsSeriesRound(1);
-                      }
-                    })
-                  }
+                  onClick={() => {
+                    if (cwSeries.seriesStatus === 'playing') {
+                      startCountryWarsSeriesRound(cwSeries.currentRound + 1, cwSeries.opponentCountry);
+                    } else {
+                      startCountryWarsSeriesRound(1);
+                    }
+                  }}
                   className="mt-4 w-full py-3.5 px-6 rounded-2xl bg-[#38A3FF] hover:bg-[#1D8FE8] active:translate-y-1 text-white font-display text-lg sm:text-xl font-bold tracking-wide shadow-[0_5px_0_#1B4F72,0_12px_24px_rgba(56,163,255,0.35)] transition-all cursor-pointer"
                 >
                   {cwSeries.seriesStatus === 'playing'
@@ -14339,11 +11436,7 @@ export default function App() {
               ) : simRef.current?.gameMode === 'continent_wars' && contWarSession?.active ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    recordMatchCompletionAndMaybeShowInterstitial(() => {
-                      startContinentWarPhase(contWarSession.phase);
-                    })
-                  }
+                  onClick={() => startContinentWarPhase(contWarSession.phase)}
                   className="mt-4 w-full py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:translate-y-1 text-white font-display text-lg sm:text-xl font-bold tracking-wide shadow-[0_5px_0_#4338CA] transition-all cursor-pointer"
                 >
                   {isAr ? 'إعادة هذه المرحلة القارية' : 'Retry Continent Phase'}
@@ -14351,11 +11444,7 @@ export default function App() {
               ) : !simRef.current?.isMultiplayer ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    recordMatchCompletionAndMaybeShowInterstitial(() => {
-                      startLevel(clampedSelectedLevelIdx, selectedCountryIdx);
-                    })
-                  }
+                  onClick={() => startLevel(clampedSelectedLevelIdx, selectedCountryIdx)}
                   className="mt-4 w-full py-3.5 px-6 rounded-2xl bg-[#38A3FF] hover:bg-[#1D8FE8] active:translate-y-1 text-white font-display text-xl font-bold tracking-wide shadow-[0_5px_0_#1B4F72,0_12px_24px_rgba(56,163,255,0.35)] transition-all cursor-pointer"
                 >
                   {t.tryAgain}
@@ -14366,17 +11455,11 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   flushMatchStatsToSave();
-                  recordMatchCompletionAndMaybeShowInterstitial(() => {
-                    if (simRef.current?.isMultiplayer) {
-                      mpClient.leaveRoom();
-                      setMpRoom(null);
-                    }
-                    cwSeriesRef.current = null;
-                    setCwSeries(null);
-                    contWarSessionRef.current = null;
-                    setContWarSession(null);
-                    setScreen('lobby');
-                  });
+                  cwSeriesRef.current = null;
+                  setCwSeries(null);
+                  contWarSessionRef.current = null;
+                  setContWarSession(null);
+                  setScreen('lobby');
                 }}
                 className="mt-3 py-1.5 px-4 text-xs font-bold text-slate-400 hover:text-slate-700 cursor-pointer"
               >
@@ -14615,174 +11698,6 @@ export default function App() {
         </div>
       )}
 
-      {/* 10-DAY GLOBAL TOP-200 PLAYER LEADERBOARD & BI-WEEKLY TOP-200 CLAN MODAL */}
-      {showLeague && (
-        <div
-          dir={langMeta.rtl ? 'rtl' : 'ltr'}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-5"
-        >
-          <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border-2 border-white overflow-hidden flex flex-col max-h-[88dvh] animate-modal-pop">
-            <div className="px-5 py-4 bg-gradient-to-r from-[#1E293B] via-[#1B4F72] to-[#2D8CE0] text-white flex items-center justify-between gap-2 shrink-0">
-              <div className="min-w-0">
-                <h2 className="font-display text-lg sm:text-xl font-bold flex items-center gap-2 truncate">
-                  <Trophy className="w-5 h-5 text-amber-300 shrink-0" />
-                  <span>{isAr ? 'التصنيف العالمي (أفضل 200)' : 'Global Rankings (Top 200)'}</span>
-                </h2>
-                <p className="text-[11px] font-semibold text-sky-100 tabular-nums mt-0.5">
-                  {leagueModalTab === 'players'
-                    ? `${isAr ? 'دورة 10 أيام · ينتهي خلال:' : '10-Day Cycle · Ends in:'} ${formatCycleCountdown(leaderboardData.endsAt, isAr, adTickNow)}`
-                    : `${isAr ? 'بطولة 14 يوماً · ينتهي خلال:' : '14-Day Clan Cycle · Ends in:'} ${formatCycleCountdown(biWeeklyEndsAt, isAr, adTickNow)}`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowLeague(false)}
-                className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Mode Sub-Tabs */}
-            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    mpClient.fetchLeaderboard();
-                    setLeagueModalTab('players');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl font-display font-bold text-xs cursor-pointer ${
-                    leagueModalTab === 'players' ? 'bg-[#1B4F72] text-white' : 'bg-white text-slate-600 border border-slate-200'
-                  }`}
-                >
-                  {isAr ? 'أفضل 200 لاعب (10 أيام)' : 'Top 200 Players (10-Day)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLeagueModalTab('clans')}
-                  className={`px-3 py-1.5 rounded-xl font-display font-bold text-xs cursor-pointer ${
-                    leagueModalTab === 'clans' ? 'bg-[#0F766E] text-white' : 'bg-white text-slate-600 border border-slate-200'
-                  }`}
-                >
-                  {isAr ? 'أفضل 200 عشيرة (14 يوماً)' : 'Top 200 Clans (Bi-Weekly)'}
-                </button>
-              </div>
-              <span className="text-[11px] font-bold text-slate-600 tabular-nums">
-                {isAr ? `نقاطك: ${computedPlayerScore.toLocaleString()}` : `Your Score: ${computedPlayerScore.toLocaleString()}`}
-              </span>
-            </div>
-
-            <div className="p-4 overflow-y-auto space-y-3 bg-slate-50/70">
-              {/* Single Dynamic Global Rank Badge */}
-              <DynamicGlobalRankBadge rank={myGlobalRank} score={computedPlayerScore} isAr={isAr} />
-
-              {leagueModalTab === 'players' ? (
-                <div className="space-y-1.5">
-                  {leaderboardData.entries.length === 0 ? (
-                    <div className="p-6 rounded-2xl bg-white border border-slate-200 text-center text-xs font-bold text-slate-500">
-                      {isAr ? 'يتم مزامنة المتصدرين الحقيقيين الآن...' : 'Syncing live player leaderboard...'}
-                    </div>
-                  ) : (
-                    leaderboardData.entries.slice(0, 200).map((entry) => {
-                      const isMe = entry.playerCode === save.playerCode;
-                      const tier = entry.badgeTier ?? getLeaderboardTierForRank(entry.rank);
-                      const prize = entry.projectedCoins || getLeaderboardCoinReward(entry.rank);
-                      return (
-                        <div
-                          key={entry.playerCode}
-                          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-2xl border ${
-                            isMe ? 'bg-sky-50 border-[#38A3FF]' : 'bg-white border-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-7 text-center font-display font-bold text-xs text-slate-700 tabular-nums shrink-0">
-                              #{entry.rank}
-                            </span>
-                            {tier && <LeaderboardRankBadge tier={tier} size="sm" />}
-                            <AvatarEmblem
-                              avatarId={entry.avatarId}
-                              frameId={(entry.frameId as AvatarFrameId) || 'wood'}
-                              sizeClass="w-8 h-8"
-                            />
-                            <div className="min-w-0">
-                              <div className="font-display font-bold text-xs text-slate-900 truncate flex items-center gap-1">
-                                <span>{countryCodeToFlag(entry.countryCode || 'EG')}</span>
-                                <span>{entry.name}</span>
-                                {isMe && (
-                                  <span className="px-1.5 py-0.2 rounded bg-[#38A3FF] text-white text-[9px]">
-                                    {isAr ? 'أنت' : 'YOU'}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] font-semibold text-slate-500 tabular-nums truncate">
-                                {entry.wins} {isAr ? 'فوز' : 'Wins'} · {entry.countriesConquered} {isAr ? 'دولة' : 'Nations'}
-                                {entry.clanName ? ` · [${entry.clanName}]` : ''}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-end shrink-0">
-                            <div className="font-display font-bold text-xs text-slate-900 tabular-nums">
-                              {entry.score.toLocaleString()} {isAr ? 'ن' : 'pts'}
-                            </div>
-                            <div className="text-[10px] font-bold text-amber-700 tabular-nums flex items-center justify-end gap-0.5">
-                              <Coins className="w-3 h-3 text-amber-500" /> +{prize.toLocaleString()}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {clanList.length === 0 ? (
-                    <div className="p-6 rounded-2xl bg-white border border-slate-200 text-center text-xs font-bold text-slate-500">
-                      {isAr ? 'لا توجد عشائر حقيقية في البطولة بعد.' : 'No real clans entered in this cycle yet.'}
-                    </div>
-                  ) : (
-                    clanList.slice(0, 200).map((c, idx) => {
-                      const rank = c.rank ?? idx + 1;
-                      const pool = c.projectedPool ?? getClanCompetitionCoinPool(rank);
-                      const share = Math.floor(pool / Math.max(1, c.memberCount));
-                      return (
-                        <div
-                          key={c.id}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white border border-slate-200"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-7 text-center font-display font-bold text-xs text-slate-700 tabular-nums shrink-0">
-                              #{rank}
-                            </span>
-                            <AvatarEmblem avatarId={c.avatarId} frameId="crystal" sizeClass="w-8 h-8" />
-                            <div className="min-w-0">
-                              <div className="font-display font-bold text-xs text-slate-900 truncate">
-                                [{c.tag}] {c.name} · {c.code}
-                              </div>
-                              <div className="text-[10px] font-semibold text-slate-500 tabular-nums">
-                                {c.memberCount}/{c.maxMembers || 30} {isAr ? 'عضو' : 'Members'} · {c.weeklyPoints.toLocaleString()} {isAr ? 'نقطة' : 'pts'}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-end shrink-0">
-                            <div className="font-display font-bold text-xs text-amber-700 tabular-nums">
-                              {pool.toLocaleString()} {isAr ? 'إجمالي' : 'Pool'}
-                            </div>
-                            <div className="text-[10px] font-bold text-emerald-700 tabular-nums">
-                              {share.toLocaleString()} {isAr ? '/ عضو' : '/ member'}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* STARTUP / SWITCH LANGUAGE SELECTION MODAL (TOP 20 LANGUAGES) */}
       {showLangModal && (
         <div
@@ -14969,8 +11884,25 @@ export default function App() {
             </div>
 
             <div className="p-4 sm:p-5 overflow-y-auto space-y-5 bg-slate-50/70">
-              {/* Single Dynamic Global Rank Badge */}
-              <DynamicGlobalRankBadge rank={myGlobalRank} score={computedPlayerScore} isAr={isAr} />
+              {/* Local Commander Progress & Score Summary */}
+              <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-[#0F172A] via-[#1B4F72] to-[#312E81] text-white border border-amber-300/40 shadow-md">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                    {isAr ? 'رتبة القائد والتقدم المحلي' : 'Commander Rank & Local Progress'}
+                  </div>
+                  <div className="font-display font-bold text-sm sm:text-base text-white truncate">
+                    {leagueTier} · {isAr ? `مستوى ${profileProgress.level}` : `Lv.${profileProgress.level}`}
+                  </div>
+                  <div className="text-[11px] font-semibold text-sky-100 tabular-nums">
+                    {isAr
+                      ? `النقاط: ${computedPlayerScore.toLocaleString()} · الانتصارات: ${save.totalWins} · الدول: ${conqueredCountriesCount}`
+                      : `Score: ${computedPlayerScore.toLocaleString()} pts · Wins: ${save.totalWins} · Nations: ${conqueredCountriesCount}`}
+                  </div>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl bg-white/15 border border-white/25 font-display font-bold text-xs text-amber-200 tabular-nums shrink-0">
+                  {totalLevelsCompleted} ★
+                </div>
+              </div>
 
               {/* Section 0: 9 Exclusive Legendary Avatars (10,000 Coins each) */}
               <div className="bg-white rounded-2xl p-4 border border-amber-200 space-y-3">
@@ -14984,8 +11916,8 @@ export default function App() {
                     </h3>
                     <p className="text-[11px] font-semibold text-slate-500">
                       {isAr
-                        ? '9 أفاتار حصرية قابلة للتجهيز للملف الشخصي أو شعاراً للعشيرة.'
-                        : '9 exclusive high-detail emblems — equip for your profile or clan.'}
+                        ? '9 أفاتار حصرية قابلة للتجهيز لملفك الشخصي.'
+                        : '9 exclusive high-detail emblems — equip for your profile.'}
                     </p>
                   </div>
                 </div>
@@ -15376,10 +12308,6 @@ export default function App() {
                   sound.unlock();
                   sound.playBoing();
                   setWellnessModal(null);
-                  if (simRef.current?.isMultiplayer) {
-                    mpClient.leaveRoom();
-                    setMpRoom(null);
-                  }
                   setScreen('break');
                 }}
                 className="flex-1 py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-display font-bold text-xs sm:text-sm cursor-pointer"
@@ -15477,13 +12405,6 @@ export default function App() {
           setReplayInitialId(rep.id);
         }}
         onToast={showToast}
-      />
-
-      {/* Non-rewarding AdMob SDK loading indicator (no timer or fake creative) */}
-      <AdMobLoadingOverlay
-        visible={rewardAdLoading.visible}
-        rewardLabel={rewardAdLoading.rewardLabel}
-        isAr={isAr}
       />
     </div>
   );

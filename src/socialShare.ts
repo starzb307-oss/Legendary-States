@@ -1,5 +1,3 @@
-export type SocialPlatformId = 'whatsapp';
-
 export interface ShareCaptionInput {
   mapLabel: string;
   rank: 'S' | 'A' | 'B';
@@ -32,12 +30,6 @@ export function buildSocialShareText(input: ShareCaptionInput): string {
     `⏱️ Time: ${mins}:${secs}\n` +
     `#Legendary_States #StrategyGame #CountryWars`
   );
-}
-
-export function buildPlatformShareUrl(_platform: SocialPlatformId, captionText: string): string {
-  const textOnly = captionText.replace(/https?:\/\/\S+/gi, '').trim();
-  const encodedText = encodeURIComponent(textOnly);
-  return `https://api.whatsapp.com/send?text=${encodedText}`;
 }
 
 export async function copyShareHashtagAndCaption(captionText: string): Promise<boolean> {

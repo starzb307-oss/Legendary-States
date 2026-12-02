@@ -35,7 +35,6 @@ import {
 } from './replayVideo';
 import { preloadAllBallSkinImages } from './ballRenderer';
 import {
-  buildPlatformShareUrl,
   buildSocialShareText,
   copyShareHashtagAndCaption,
   triggerNativeShare,
@@ -714,7 +713,7 @@ export const ReplayModal: React.FC<ReplayModalProps> = ({
                   </div>
                 </div>
 
-                {/* Direct Social Share Engine (#Legendary_States · WhatsApp Only) */}
+                {/* Local Share & Caption Copy (#Legendary_States) */}
                 {(() => {
                   const shareText = buildSocialShareText({
                     mapLabel: activeReplay.mapLabel,
@@ -763,22 +762,6 @@ export const ReplayModal: React.FC<ReplayModalProps> = ({
                           <span>#Legendary_States</span>
                         </button>
                       </div>
-                      <a
-                        href={buildPlatformShareUrl('whatsapp', shareText)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => {
-                          void copyShareHashtagAndCaption(shareText);
-                          onToast(
-                            isAr
-                              ? 'تم نسخ #Legendary_States — جاهز للنشر على WhatsApp'
-                              : 'Copied #Legendary_States — ready for WhatsApp'
-                          );
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-[11px] whitespace-nowrap transition-opacity hover:opacity-95"
-                      >
-                        WhatsApp
-                      </a>
                     </div>
                   );
                 })()}
